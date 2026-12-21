@@ -222,7 +222,9 @@
             File="@edit"
             Settings="@(new() {
                 Name = "Preview",
-                Color = "#82871f"
+                // Deck A's colour, so it follows the theme. Deck A's controls are also the
+                // ones that drive this preview while the dialog is open (MainConsole).
+                Color = Program.Settings.Playback.Players.FirstOrDefault()?.Color ?? "#977696"
             })"
             MinimalMode="true"
             GridEditing="@gridEditing"
