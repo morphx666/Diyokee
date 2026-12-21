@@ -24,6 +24,10 @@
 		<PublishTrimmed>False</PublishTrimmed>
 		<PublishAot>False</PublishAot>
 		<AssemblyName>$(MSBuildProjectName)-server</AssemblyName>
+		<!-- BL0016 (new in .NET 11): JS interop call not wrapped in try/catch. These are render and
+		     event-path UI calls; a failure means the circuit is gone, and swallowing it would only
+		     hide that. -->
+		<NoWarn>$(NoWarn);BL0016</NoWarn>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -42,8 +46,13 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- Loose files on purpose: InitBASS copies the right platform's libs out of bass/ at runtime.
+		     ExcludeFromSingleFile is required since the .NET 11 SDK, which treats a .dll without
+		     AssetType=native as bundleable; the bundler then rejects the native BASS DLLs and they
+		     are dropped from the publish output altogether (warning NETSDK1236). -->
 		<Content Include="bass\**">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<ExcludeFromSingleFile>true</ExcludeFromSingleFile>
 		</Content>
 	</ItemGroup>
 
