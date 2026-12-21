@@ -236,8 +236,7 @@
                             {
                                 <label for="@($"player{index}-name")">Player @(index + 1)</label>
                                 <input id="@($"player{index}-name")" @bind="player.Name" @bind:event="oninput" />
-                                <input type="color" class="color" id="@($"player{index}-color")"
-                                       value="@PickerColor(player.Color)" @oninput="e => player.Color = (string)e.Value!" />
+                                <ColorPicker Id="@($"player{index}-color")" @bind-Value="player.Color" Presets="ColorPresets" />
                                 <InputCheckbox id="@($"player{index}-reverse-controls")" @bind-value="player.ReverseControls" />
                             }
                         </div>
@@ -279,8 +278,7 @@
                                     @foreach (var (key, name) in swatches)
                                     {
                                         <div class="swatch">
-                                            <input type="color" class="color" id="@key"
-                                                   value="@PickerColor(settings.UIElements[key])" @oninput="e => SetVuColor(key, (string)e.Value!)" />
+                                            <ColorPicker Id="@key" Value="@settings.UIElements[key]" ValueChanged="c => SetVuColor(key, c)" Presets="ColorPresets" />
                                             <label for="@key">@name</label>
                                         </div>
                                     }
@@ -414,13 +412,13 @@
     private readonly VuMeter?[] previewMeters = new VuMeter?[2];
     private readonly CancellationTokenSource previewCancel = new();
 
-    // A colour input only accepts #rrggbb; given anything else it shows black. The defaults are
-    // short forms (#444, #0c0), so without this every default VU colour looked black in its picker.
-    private static string PickerColor(string color) {
-        if(color.Length is 4 or 5 && color[0] == '#') return $"#{color[1]}{color[1]}{color[2]}{color[2]}{color[3]}{color[3]}";
-        if(color.Length == 9 && color[0] == '#') return color[..7];
-        return color;
-    }
+    // Every colour the panel already uses, offered as one-click swatches in each picker, so a VU
+    // colour can match a deck's or one deck's the other's without copying hex codes about.
+    private IEnumerable<string> ColorPresets => settings.Playback.Players.Select(p => p.Color)
+        .Concat(VuSwatchRows.SelectMany(row => row.Swatches).Select(swatch => settings.UIElements[swatch.Key]))
+        .Select(ColorPicker.ParseHex)
+        .OfType<string>()
+        .Distinct();
 
     // The dimmed band a meter draws in "Both" mode uses the -alt colours, which are the level
     // colours plus alpha. Derived as each colour is picked, not only on Save, so the preview's band

@@ -313,23 +313,6 @@
     }
 }
 
-.color {
-    width: calc(1.6rem + 2px) !important;
-    height: calc(1.6rem + 2px) !important;
-    padding: 0 !important;
-    cursor: pointer;
-
-    /* Trying to match the color picker swatch between Chrome and Firefox (they both suck) */
-    &::-webkit-color-swatch-wrapper {
-        background-color: #808080;
-        padding: 1px;
-    }
-
-    &::-webkit-color-swatch {
-        border: none;
-    }
-}
-
 .eq-profile-info {
     display: grid;
     grid-template-columns: auto auto;

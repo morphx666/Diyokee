@@ -84,6 +84,32 @@
             return dpr / bsr;
         }
 
+        // ColorPicker's popover, under its swatch button. It is position: fixed so a scrolling
+        // ancestor cannot clip it, and a fixed element inside a transformed ancestor (the modal
+        // dialog is one) is positioned against that ancestor rather than the viewport - so, like
+        // placeAutocomplete, measure where (0, 0) actually lands instead of assuming either.
+        // Flipped above the button when there is no room below, and kept inside the window.
+        placeColorPicker = (anchor, popover) => {
+            popover.style.top = "0px";
+            popover.style.left = "0px";
+            const origin = popover.getBoundingClientRect();
+            const a = anchor.getBoundingClientRect();
+            const margin = 4;
+
+            let top = a.bottom + margin;
+            if(top + origin.height > window.innerHeight - margin) top = a.top - margin - origin.height;
+            let left = Math.min(a.left, window.innerWidth - margin - origin.width);
+
+            popover.style.top = `${Math.max(margin, top) - origin.top}px`;
+            popover.style.left = `${Math.max(margin, left) - origin.left}px`;
+            popover.style.visibility = "visible";
+
+            // Selected, so a paste replaces the colour outright.
+            const input = popover.querySelector("input");
+            input?.focus();
+            input?.select();
+        };
+
         var Diyokee = Diyokee || {};
         var dotNetListeners = [];
         Diyokee.monitorResize = (dotNetObjReference) => {
