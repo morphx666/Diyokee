@@ -134,10 +134,10 @@
     }
 }
 
-// ---------------------------------------------------------------- Players panel
+// ---------------------------------------------------------------- Appearance and Players panels
 
 // Controls and preview side by side, the preview dropping below when the dialog is too narrow.
-.players-panel.active {
+.split-panel.active {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: flex-start;
@@ -145,7 +145,7 @@
 
 // One label column shared by every row in every group, so all the controls start at the same x
 // instead of wherever their own label happened to end.
-.players-controls {
+.split-controls {
     --label-width: 6.5rem;
 
     flex: 1 1 22rem;
@@ -167,7 +167,7 @@
 
 .decks-grid {
     display: grid;
-    grid-template-columns: var(--label-width) 7rem auto 1fr;
+    grid-template-columns: var(--label-width) 9rem 1fr;
     align-items: center;
     justify-items: start;
     gap: 0.4rem 0.8rem;
@@ -177,29 +177,225 @@
     }
 }
 
-.swatches {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem 1rem;
+// Where the deck colours used to be edited: the colours as they stand, and the way to Appearance.
+.appearance-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    align-self: flex-start;
+    margin: 0.5rem 0 0 var(--label-width);
+    padding: 0.3rem 0.6rem;
+
+    font: inherit;
+    font-size: 0.78rem;
+    color: var(--text-gray);
+    background-color: transparent;
+    border: 1px solid var(--panel-background-color-light);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: border-color 150ms, color 150ms;
+
+    b {
+        font-weight: 600;
+        color: var(--primary-light);
+    }
+
+    i {
+        font-size: 0.7rem;
+        color: var(--primary-light);
+        transition: transform 150ms;
+    }
+
+    &:hover {
+        color: var(--text-white);
+        border-color: var(--panel-background-color-light-light);
+
+        i { transform: translateX(2px); }
+    }
+
+    .deck-dots {
+        display: inline-flex;
+
+        span {
+            width: 0.8rem;
+            height: 0.8rem;
+            border-radius: 50%;
+            box-shadow: 0 0 0 2px var(--panel-background-color-dark-dark);
+
+            & + span { margin-left: -0.25rem; }
+        }
+    }
 }
 
-.swatch {
+// The colour bars, one per row, a little apart so each reads as its own set.
+.palette-rows {
     display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+// One card per theme, each a thumbnail of the theme drawn from its own colours - background,
+// header, both decks on a panel, the VU gradient - so they can be compared without picking each.
+.theme-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+    gap: 0.5rem;
+}
+
+.theme-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+    padding: 0.3rem;
+
+    font: inherit;
+    text-align: left;
+    color: var(--text-white);
+    background-color: var(--panel-background-color-dark-dark);
+    border: 1px solid var(--panel-background-color-light);
+    border-radius: 5px;
+    cursor: pointer;
+    transition: border-color 150ms;
+
+    &:hover {
+        border-color: var(--panel-background-color-light-light);
+    }
+
+    &.selected {
+        border-color: var(--ctrl-highlight);
+        box-shadow: 0 0 0 1px var(--ctrl-highlight);
+    }
+
+    // Still the theme the colours started from, but no longer what is showing.
+    &.selected.modified {
+        border-style: dashed;
+        box-shadow: none;
+    }
+}
+
+.theme-sample {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    height: 2.6rem;
+    padding-bottom: 3px;
+    border-radius: 3px;
+    overflow: hidden;
+
+    .sample-header {
+        flex: 0 0 5px;
+    }
+
+    .sample-decks {
+        flex: 1;
+        display: flex;
+        flex-direction: row;
+        gap: 3px;
+        margin: 0 3px;
+        padding: 3px;
+        border-radius: 2px;
+
+        span {
+            flex: 1;
+            border-radius: 2px;
+        }
+    }
+
+    .sample-vu {
+        flex: 0 0 4px;
+        margin: 0 3px;
+        border-radius: 2px;
+    }
+}
+
+.theme-name {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.72rem;
+
+    i {
+        font-size: 0.6rem;
+        color: var(--primary-light);
+    }
+}
+
+.theme-status {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
+    min-height: 1.9rem;
+    margin-top: 0.4rem;
 
-    // !important against ModalDialog's label rule, which is more specific and gives every label
-    // a minimum width and a trailing pad meant for a label beside a wide control.
-    label {
-        min-width: unset !important;
-        padding: 0 !important;
-        white-space: nowrap;
-        cursor: pointer;
+    .theme-description {
+        flex: 1 1 auto;
+        min-width: 0;
+        font-size: 0.78rem;
+        color: var(--text-gray);
+
+        b {
+            font-weight: 600;
+            color: var(--text-white);
+        }
+    }
+
+    // !important against ModalDialog's rule giving every input the full width of its row.
+    .theme-name-input {
+        flex: 1 1 8rem;
+        width: auto !important;
+        min-width: 0;
+    }
+
+    .theme-note {
+        flex: 1 0 100%;
+        font-size: 0.7rem;
+        color: var(--help);
+
+        &.problem {
+            color: var(--secondary-light);
+        }
+
+        &:empty {
+            display: none;
+        }
+    }
+}
+
+// The Library panel's add buttons, small enough to sit on one line with a description.
+.theme-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.65rem;
+
+    font-size: 0.8rem;
+    color: var(--primary-light);
+    background-color: var(--panel-background-color-dark);
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background-color 150ms;
+
+    &:hover:not(:disabled) {
+        background-color: var(--panel-background-color-light);
+    }
+
+    &:disabled {
+        opacity: 0.45;
+        cursor: default;
+    }
+
+    &.danger {
+        color: var(--secondary-light);
     }
 }
 
 // Stays in view while the controls scroll, so the effect of a change is always on screen.
-.players-preview {
+.panel-preview {
     flex: 0 0 19rem;
     position: sticky;
     top: 0;
@@ -212,10 +408,169 @@
     }
 }
 
+// The page behind the miniatures, in the theme's own background, so a theme is judged against
+// what it will actually sit on rather than against the dialog.
+.preview-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.4rem;
+    color: var(--text-white);
+    background-color: var(--app-background-color);
+    border-radius: 4px;
+}
+
 .preview-decks {
     display: flex;
     flex-direction: row;
     gap: 0.5rem;
+}
+
+// A knob, a fader, a loop-length button, an engaged toggle and a cue point, as Player draws them.
+.preview-controls {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.4rem 0.5rem;
+    background-color: var(--panel-background-color-light);
+    border-radius: 4px;
+
+    .preview-knob {
+        position: relative;
+        flex: 0 0 1.5rem;
+        height: 1.5rem;
+        border-radius: 50%;
+        background: conic-gradient(from -135deg, var(--ctrl-highlight-soft) 0 190deg, var(--app-background-color) 190deg 270deg, transparent 270deg);
+
+        &::after {
+            content: "";
+            position: absolute;
+            inset: 4px;
+            border-radius: 50%;
+            background-color: var(--panel-background-color-dark);
+        }
+    }
+
+    .preview-fader {
+        flex: 1;
+        height: 6px;
+        background-color: var(--panel-background-color-dark);
+
+        span {
+            display: block;
+            width: 60%;
+            height: 100%;
+            background-color: var(--ctrl-highlight-soft);
+        }
+    }
+
+    .preview-button {
+        padding: 2px 6px;
+        font-family: var(--mono-font-family);
+        font-size: 0.65rem;
+
+        &.primary { background-color: var(--primary); }
+        &.secondary { background-color: var(--secondary); }
+    }
+
+    .preview-cue {
+        font-size: 0.7rem;
+        color: var(--cue-point-color);
+    }
+}
+
+// Files.razor's grid in miniature: header row, a selected row, the analysis progress line.
+.preview-browser {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.65rem;
+    background-color: var(--panel-background-color-light);
+    border-radius: 4px;
+    overflow: hidden;
+
+    .browser-row {
+        display: grid;
+        grid-template-columns: 1fr 2.2rem 2rem;
+
+        span {
+            min-width: 0;
+            padding: 0.2rem 0.35rem;
+            border-right: 1px solid var(--panel-background-color-dark);
+            border-bottom: 1px solid var(--panel-background-color-dark);
+        }
+
+        &.header span { background-color: var(--header-background-color); }
+        &.selected span { background-color: var(--pale-blue); }
+
+        .muted { color: var(--text-gray); }
+    }
+
+    .progress {
+        width: 50%;
+        height: 1px;
+        background-color: var(--ctrl-highlight-soft);
+    }
+}
+
+// A scrap of this very dialog: title bar, a field with its value, a note, and the Save and Close
+// buttons drawn as ModalDialog draws them.
+.preview-window {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.65rem;
+    background-color: var(--panel-background-color-dark-dark);
+    border: 1px solid var(--panel-background-color-light);
+    border-radius: 4px;
+    overflow: hidden;
+
+    .preview-titlebar {
+        padding: 0.25rem 0.45rem;
+        font-size: 0.7rem;
+        background-color: var(--header-background-color);
+    }
+
+    .preview-window-body {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        padding: 0.45rem;
+    }
+
+    .preview-field {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 0.5rem;
+
+        .preview-label { color: var(--panel-background-color-light-light); }
+        .preview-input { flex: 1; padding: 0.15rem 0.3rem; background-color: var(--panel-background-color-dark); }
+        .preview-value { font-family: var(--mono-font-family); color: var(--ctrl-highlight); }
+    }
+
+    .preview-footer {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 0.35rem;
+
+        .preview-note { flex: 1; color: var(--secondary-light); }
+    }
+
+    .preview-dlg-button {
+        padding: 0.15rem 0.5rem;
+        border-radius: 3px;
+
+        &.primary {
+            border: 1px solid var(--primary-light);
+            background-color: color-mix(in srgb, var(--primary), transparent 50%);
+        }
+
+        &.secondary {
+            border: 1px solid var(--secondary-light);
+            background-color: color-mix(in srgb, var(--secondary), transparent 50%);
+        }
+    }
 }
 
 // A miniature of Player.razor's header and synced-waveform row, with the same colours and the

@@ -1,0 +1,32 @@
+{
+  "name": "Midnight",
+  "description": "Deep navy panels with blue and violet decks.",
+  "decks": [ "#3f6fd1", "#8a55c9" ],
+  "vu": {
+    "low": "#2ec4ff",
+    "mid": "#7f8cff",
+    "high": "#ff4f9a",
+    "unlit": "#273252",
+    "beat-1": "#6fc3ff",
+    "beat-2": "#b36bff",
+    "beat-outline": "#0b1020"
+  },
+  "interface": {
+    "background": "#0b1020",
+    "panel-deepest": "#141b2e",
+    "panel-dark": "#1d2640",
+    "panel-light": "#273252",
+    "panel-lightest": "#4a5a80",
+    "text": "#d0d8ec",
+    "text-muted": "#8a96b4",
+    "header": "#1f3f7a",
+    "controls": "#5aa8ff",
+    "highlight": "#8fb8ff",
+    "selection": "#2f6fd6",
+    "cue-points": "#ffb347",
+    "primary": "#2f6fd6",
+    "primary-light": "#6fc3ff",
+    "secondary": "#3a2a6a",
+    "secondary-light": "#ff7a59"
+  }
+}

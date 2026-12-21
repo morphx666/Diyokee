@@ -142,6 +142,13 @@ namespace Diyokee {
             ["vu-beat2-color"] = "#08f",
             ["vu-beat-border-color"] = "#111"
         };
+        // The theme last chosen in the Players panel, by name, and the interface colours it set.
+        // The colours are stored rather than looked up from the theme file, so deleting or editing
+        // a theme never changes the look of a setup that was saved with it. Palette keys are a
+        // theme's "interface" keys (see Classes/Theme.cs); an empty palette is app.css as written.
+        // Deck and VU colours stay where they always lived: Players[].Color and UIElements.
+        [JsonProperty("theme")] public string Theme { get; set; } = "Diyokee";
+        [JsonProperty("palette")] public Dictionary<string, string> Palette { get; set; } = [];
         [JsonProperty("audio-settings")] public AudioSettings Audio { get; set; } = new();
         [JsonProperty("playback-settings")] public PlaybackSettings Playback { get; set; } = new();
         [JsonProperty("auto-start-browser")] public bool AutoStartBrowser { get; set; } = false;

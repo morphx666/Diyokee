@@ -229,30 +229,231 @@
                 </div>
             </div>
 
+            @* ---------------------------------------------------------------- Appearance *@
+            @* Every colour the app has, in one place: the theme, the decks, the meters and the
+               interface. Controls on the left, a live preview on the right drawn from the dialog's
+               own copy of the settings, so every change shows here before Save and none reaches
+               the app until then. *@
+            <div class="panel split-panel @(section == Sections.Appearance ? "active" : "")">
+                <div class="split-controls">
+                    @* A card applies its theme to the dialog's copy of the settings like any other edit
+                       here: it shows in the preview, and reaches the app on Save. Changing a colour
+                       afterwards leaves the card marked as modified until the result is saved as a
+                       theme of its own. Saving and deleting a theme write the theme file straight away -
+                       the library is not part of the settings, so Close does not undo them. *@
+                    @{
+                        Theme? selectedTheme = SelectedTheme;
+                        bool themeModified = IsThemeModified(selectedTheme);
+                    }
+                    <div class="group">
+                        <div class="group-title">Theme</div>
+
+                        <div class="theme-cards">
+                            @foreach (Theme theme in themes)
+                            {
+                                bool isSelected = theme == selectedTheme;
+                                <button type="button" class="theme-card @(isSelected ? "selected" : "") @(isSelected && themeModified ? "modified" : "")"
+                                        title="@theme.Description" @onclick="() => ApplyTheme(theme)">
+                                    <div class="theme-sample" style="background-color: @theme.Interface["background"]">
+                                        <div class="sample-header" style="background-color: @theme.Interface["header"]"></div>
+                                        <div class="sample-decks" style="background-color: @theme.Interface["panel-light"]">
+                                            @for (int i = 0; i < settings.Playback.Players.Length; i++)
+                                            {
+                                                <span style="background-color: @theme.Decks[i % theme.Decks.Count]"></span>
+                                            }
+                                        </div>
+                                        <div class="sample-vu" style="background: linear-gradient(to right, @theme.Vu["low"] 0 55%, @theme.Vu["mid"] 55% 80%, @theme.Vu["high"] 80%)"></div>
+                                    </div>
+                                    <div class="theme-name">
+                                        <span class="ellipsis">@theme.Name</span>
+                                        @if (!theme.BuiltIn)
+                                        {
+                                            <i class="fa-solid fa-user" title="Your theme"></i>
+                                        }
+                                    </div>
+                                </button>
+                            }
+                        </div>
+
+                        <div class="theme-status">
+                            @switch (themeAction)
+                            {
+                                case ThemeActions.SaveAs:
+                                    string? problem = SaveAsProblem;
+                                    <input class="theme-name-input" placeholder="Theme name" maxlength="40" @ref="themeNameInput"
+                                           @bind="newThemeName" @bind:event="oninput" @onkeydown="HandleThemeNameKey" />
+                                    <button type="button" class="theme-button" disabled="@(problem is not null)" @onclick="SaveThemeAs">Save</button>
+                                    <button type="button" class="theme-button" @onclick="() => themeAction = ThemeActions.None">Cancel</button>
+                                    <span class="theme-note @(problem is null ? "" : "problem")">@(problem ?? SaveAsNote)</span>
+                                    break;
+
+                                case ThemeActions.Delete:
+                                    <span class="theme-description">Delete <b>@selectedTheme?.Name</b>? Its file is removed.</span>
+                                    <button type="button" class="theme-button danger" @onclick="DeleteTheme">Delete</button>
+                                    <button type="button" class="theme-button" @onclick="() => themeAction = ThemeActions.None">Cancel</button>
+                                    break;
+
+                                default:
+                                    <span class="theme-description">
+                                        @if (selectedTheme is null)
+                                        {
+                                            <span>Your own colours, not saved as a theme.</span>
+                                        }
+                                        else if (themeModified)
+                                        {
+                                            <span><b>@selectedTheme.Name</b>, modified</span>
+                                        }
+                                        else if (selectedTheme.BuiltIn || selectedTheme.Description.Length > 0)
+                                        {
+                                            <span>@selectedTheme.Description</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Your theme.</span>
+                                        }
+                                    </span>
+                                    @if (selectedTheme is not null && themeModified)
+                                    {
+                                        <button type="button" class="theme-button" title="Put back this theme's colours" @onclick="() => ApplyTheme(selectedTheme)">
+                                            <i class="fa-solid fa-rotate-left"></i> Revert
+                                        </button>
+                                    }
+                                    @if (selectedTheme is { BuiltIn: false } && themeModified)
+                                    {
+                                        <button type="button" class="theme-button" title="Save these colours over this theme" @onclick="() => SaveTheme(selectedTheme.Name)">
+                                            <i class="fa-solid fa-floppy-disk"></i> Save
+                                        </button>
+                                    }
+                                    <button type="button" class="theme-button" title="Save these colours as a new theme" @onclick="StartSaveAs">
+                                        <i class="fa-solid fa-plus"></i> Save As
+                                    </button>
+                                    @if (selectedTheme is { BuiltIn: false })
+                                    {
+                                        <button type="button" class="theme-button" title="Delete this theme" @onclick="() => themeAction = ThemeActions.Delete">
+                                            <i class="fa-solid fa-trash-can"></i>
+                                        </button>
+                                    }
+                                    break;
+                            }
+                        </div>
+                    </div>
+
+                    @* One bar per set of colours that belong together - see PaletteBar. *@
+                    <div class="group">
+                        <div class="group-title">Decks &amp; Meters</div>
+
+                        <div class="palette-rows">
+                            <PaletteBar Label="Decks" Swatches="DeckSwatches" Presets="ColorPresets"
+                                        ValueChanged="c => settings.Playback.Players[int.Parse(c.Key)].Color = c.Color" />
+
+                            @foreach (string group in Theme.VuSlots.Select(s => s.Group).Distinct())
+                            {
+                                <PaletteBar Label="@group" Swatches="VuSwatches(group)" Presets="ColorPresets"
+                                            ValueChanged="c => SetVuColor(c.Key, c.Color)" />
+                            }
+                        </div>
+                    </div>
+
+                    @* The app's own colours - app.css's :root variables, named for what they paint. *@
+                    <div class="group">
+                        <div class="group-title">Interface</div>
+
+                        <div class="palette-rows">
+                            @foreach (string group in Theme.InterfaceSlots.Select(s => s.Group).Distinct())
+                            {
+                                <PaletteBar Label="@group" Swatches="InterfaceSwatches(group)" Presets="ColorPresets"
+                                            ValueChanged="c => settings.Palette[c.Key] = c.Color" />
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <aside class="group panel-preview">
+                    <div class="group-title">Preview</div>
+
+                    @* The palette is applied here as custom properties on the stage, which every
+                       var() inside it inherits - so the preview takes the dialog's unsaved palette
+                       while the dialog around it keeps the saved one. *@
+                    <div class="preview-stage" style="@Theme.ToCssDeclarations(settings.Palette)">
+                        @DeckPreviews(appearanceMeters)
+
+                        @* A strip of the deck's controls, a few rows of the browser and a scrap of
+                           dialog: just enough to put every interface colour somewhere it can be seen. *@
+                        <div class="preview-controls">
+                            <div class="preview-knob"></div>
+                            <div class="preview-fader"><span></span></div>
+                            <span class="preview-button primary">8</span>
+                            <span class="preview-button secondary">SYNC</span>
+                            <span class="preview-cue"><i class="fa-solid fa-location-pin"></i> 1</span>
+                        </div>
+
+                        <div class="preview-browser">
+                            <div class="browser-row header"><span>Title</span><span>BPM</span><span>Key</span></div>
+                            @foreach (var (track, index) in PreviewBrowserRows.Select((t, i) => (t, i)))
+                            {
+                                <div class="browser-row @(index == 1 ? "selected" : "")">
+                                    <span class="ellipsis">@track.Title</span><span>@track.Bpm</span><span class="muted">@track.Key</span>
+                                </div>
+                            }
+                            <div class="progress"></div>
+                        </div>
+
+                        <div class="preview-window">
+                            <div class="preview-titlebar">Settings</div>
+                            <div class="preview-window-body">
+                                <div class="preview-field">
+                                    <span class="preview-label">Tempo Range</span>
+                                    <span class="preview-input">10</span>
+                                    <span class="preview-value">±10%</span>
+                                </div>
+                                <div class="preview-footer">
+                                    <span class="preview-note">Hold SHIFT to override</span>
+                                    <span class="preview-dlg-button primary">Save</span>
+                                    <span class="preview-dlg-button secondary">Close</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="note">Simulated signal</div>
+                </aside>
+            </div>
+
             @* ---------------------------------------------------------------- Players *@
             @* Controls on the left, a live preview on the right: a miniature of each deck drawn from
                the dialog's own copy of the settings, so every change shows here before Save and
                none reaches the real decks until then. The meters are the real VuMeter, not an
-               imitation, fed a simulated signal by RunPreview. *@
-            <div class="panel players-panel @(section == Sections.Players ? "active" : "")">
-                <div class="players-controls">
+               imitation, fed a simulated signal by RunPreview. Colours live under Appearance. *@
+            <div class="panel split-panel @(section == Sections.Players ? "active" : "")">
+                <div class="split-controls">
                     <div class="group">
                         <div class="group-title">Decks</div>
 
                         <div class="decks-grid">
                             <span></span>
                             <span class="column-title">Name</span>
-                            <span class="column-title">Color</span>
                             <span class="column-title">Reverse Controls</span>
 
                             @foreach (var (player, index) in settings.Playback.Players.Select((p, i) => (p, i)))
                             {
                                 <label for="@($"player{index}-name")">Player @(index + 1)</label>
                                 <input id="@($"player{index}-name")" @bind="player.Name" @bind:event="oninput" />
-                                <ColorPicker Id="@($"player{index}-color")" @bind-Value="player.Color" Presets="ColorPresets" />
                                 <InputCheckbox id="@($"player{index}-reverse-controls")" @bind-value="player.ReverseControls" />
                             }
                         </div>
+
+                        @* The deck colours used to be edited here; the link keeps them in sight and one
+                           click from where they moved to. *@
+                        <button type="button" class="appearance-link" @onclick="() => section = Sections.Appearance">
+                            <span class="deck-dots">
+                                @foreach (var player in settings.Playback.Players)
+                                {
+                                    <span style="background-color: @player.Color"></span>
+                                }
+                            </span>
+                            <span>Colours and theme are under <b>Appearance</b></span>
+                            <i class="fa-solid fa-arrow-right"></i>
+                        </button>
                     </div>
 
                     <div class="group">
@@ -282,52 +483,14 @@
                                 </InputSelect>
                             </div>
                         </div>
-
-                        @foreach (var (title, swatches) in VuSwatchRows)
-                        {
-                            <div class="field">
-                                <label>@title</label>
-                                <div class="swatches">
-                                    @foreach (var (key, name) in swatches)
-                                    {
-                                        <div class="swatch">
-                                            <ColorPicker Id="@key" Value="@settings.UIElements[key]" ValueChanged="c => SetVuColor(key, c)" Presets="ColorPresets" />
-                                            <label for="@key">@name</label>
-                                        </div>
-                                    }
-                                </div>
-                            </div>
-                        }
                     </div>
                 </div>
 
-                <aside class="group players-preview">
+                <aside class="group panel-preview">
                     <div class="group-title">Preview</div>
 
-                    <div class="preview-decks">
-                        @foreach (var (player, index) in settings.Playback.Players.Select((p, i) => (p, i)))
-                        {
-                            var sample = PreviewTracks[index % PreviewTracks.Length];
-                            <div class="deck-preview">
-                                <div class="deck-header">
-                                    <div class="file-info">
-                                        <span class="ellipsis"><PrivateText Text="@sample.Title" Mode="settings.Playback.PrivacyMode" /></span>
-                                        <span class="ellipsis"><PrivateText Text="@sample.Artist" Mode="settings.Playback.PrivacyMode" /></span>
-                                    </div>
-                                    <div class="deck-name" style="background-color: @player.Color">@player.Name</div>
-                                </div>
-
-                                <div class="deck-body @(player.ReverseControls ? "reverse" : "")">
-                                    <div class="deck-wave" style="color: @player.Color">
-                                        @foreach (double peak in PreviewPeaks[index % PreviewPeaks.Length])
-                                        {
-                                            <span style="height: @(peak.ToString("0.#", CultureInfo.InvariantCulture))%"></span>
-                                        }
-                                    </div>
-                                    <VuMeter Source="settings" @ref="previewMeters[index]" />
-                                </div>
-                            </div>
-                        }
+                    <div class="preview-stage" style="@Theme.ToCssDeclarations(settings.Palette)">
+                        @DeckPreviews(playersMeters)
                     </div>
 
                     <div class="note">Simulated signal</div>
@@ -399,12 +562,13 @@
     [Parameter]
     public EventCallback OnClose { get; set; } = default!;
 
-    private enum Sections { General, Audio, Library, Playback, Players, Midi, About }
+    private enum Sections { General, Appearance, Audio, Library, Playback, Players, Midi, About }
 
     private readonly record struct NavItem(Sections Section, string Label, string Icon);
 
     private static readonly NavItem[] Nav = [
         new(Sections.General, "General", "fa-sliders"),
+        new(Sections.Appearance, "Appearance", "fa-palette"),
         new(Sections.Audio, "Audio", "fa-volume-high"),
         new(Sections.Library, "Library", "fa-folder-open"),
         new(Sections.Playback, "Playback", "fa-play"),
@@ -440,13 +604,89 @@
 
     private static readonly int[] TempoRanges = new int[] { 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 25, 35, 50, 100 };
 
-    // ---------------------------------------------------------------- Players panel
+    // ---------------------------------------------------------------- Themes
 
-    // The VU colours, one row each, in the order the meter reads: the level from the bottom up,
-    // then the two beat dots and the outline drawn round them.
-    private static readonly (string Title, (string Key, string Name)[] Swatches)[] VuSwatchRows = [
-        ("Level", [("vu-color-low", "Low"), ("vu-color-mid", "Mid"), ("vu-color-hi", "High"), ("vu-color-off", "Unlit")]),
-        ("Beat Dots", [("vu-beat1-color", "Beat 1"), ("vu-beat2-color", "Beat 2"), ("vu-beat-border-color", "Outline")]),
+    private enum ThemeActions { None, SaveAs, Delete }
+
+    private List<Theme> themes = [];
+    private ThemeActions themeAction = ThemeActions.None;
+    private string newThemeName = "";
+    private ElementReference themeNameInput;
+    private bool focusThemeName;
+
+    private Theme? SelectedTheme => themes.FirstOrDefault(t => Theme.SameName(t.Name, settings.Theme));
+
+    // Modified means the colours on screen are not the chosen theme's - including when there is no
+    // chosen theme, because the one named in the settings has since been deleted.
+    private bool IsThemeModified(Theme? theme) {
+        return theme is null || !theme.SameColors(Theme.Capture(settings, theme.Name), settings.Playback.Players.Length);
+    }
+
+    private void ApplyTheme(Theme theme) {
+        theme.ApplyTo(settings);
+        themeAction = ThemeActions.None;
+    }
+
+    private void StartSaveAs() {
+        Theme? selected = SelectedTheme;
+        // A user theme being saved again starts from its own name, so overwriting it is one
+        // Enter; a built-in's cannot be reused, so starting from it would only start an error.
+        newThemeName = selected is { BuiltIn: false } ? selected.Name : "";
+        themeAction = ThemeActions.SaveAs;
+        focusThemeName = true;
+    }
+
+    // Why the name cannot be saved, or null if it can. Replacing one of the user's own themes is
+    // allowed and said so in SaveAsNote; a built-in's name is refused, since the built-in would
+    // hide the copy and an upgrade would replace it.
+    private string? SaveAsProblem {
+        get {
+            if (string.IsNullOrWhiteSpace(newThemeName)) return "";
+            if (themes.Any(t => t.BuiltIn && Theme.SameName(t.Name, newThemeName))) return "A built-in theme already has that name";
+            return null;
+        }
+    }
+
+    private string SaveAsNote => themes.Any(t => !t.BuiltIn && Theme.SameName(t.Name, newThemeName))
+        ? "Replaces your theme of that name"
+        : "";
+
+    private void HandleThemeNameKey(KeyboardEventArgs e) {
+        if (e.Key == "Enter" && SaveAsProblem is null) SaveThemeAs();
+    }
+
+    private void SaveThemeAs() => SaveTheme(newThemeName.Trim());
+
+    private void SaveTheme(string name) {
+        Theme saved = Theme.SaveCustom(Theme.Capture(settings, name), themes);
+        settings.Theme = saved.Name;
+        themes = Theme.LoadAll();
+        themeAction = ThemeActions.None;
+    }
+
+    // The colours stay as they are; only the theme they came from is gone, so the panel shows them
+    // as the user's own until they are saved again or another theme is picked.
+    private void DeleteTheme() {
+        SelectedTheme?.Delete();
+        themes = Theme.LoadAll();
+        themeAction = ThemeActions.None;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusThemeName)
+        {
+            focusThemeName = false;
+            await themeNameInput.FocusAsync();
+        }
+    }
+
+    // ---------------------------------------------------------------- Preview
+
+    private static readonly (string Title, string Bpm, string Key)[] PreviewBrowserRows = [
+        ("Night Drive (Extended Mix)", "124", "8A"),
+        ("Afterglow (Club Edit)", "126", "11B"),
+        ("Low Tide", "122", "4A"),
     ];
 
     // Made-up names with a () and a [] each, so both privacy modes have something to show.
@@ -469,29 +709,67 @@
         })];
     }
 
-    private readonly VuMeter?[] previewMeters = new VuMeter?[2];
+    // One pair of real meters per panel that shows the decks; RunPreview drives whichever is showing.
+    private readonly VuMeter?[] playersMeters = new VuMeter?[2];
+    private readonly VuMeter?[] appearanceMeters = new VuMeter?[2];
+
+    // A miniature of Player.razor's header and synced-waveform row for each deck, with the same
+    // colours, names, privacy blur and reversal. Shared by the Players and Appearance previews.
+    private RenderFragment DeckPreviews(VuMeter?[] meters) => @<div class="preview-decks">
+        @foreach (var (player, index) in settings.Playback.Players.Select((p, i) => (p, i)))
+        {
+            var sample = PreviewTracks[index % PreviewTracks.Length];
+            <div class="deck-preview">
+                <div class="deck-header">
+                    <div class="file-info">
+                        <span class="ellipsis"><PrivateText Text="@sample.Title" Mode="settings.Playback.PrivacyMode" /></span>
+                        <span class="ellipsis"><PrivateText Text="@sample.Artist" Mode="settings.Playback.PrivacyMode" /></span>
+                    </div>
+                    <div class="deck-name" style="background-color: @player.Color">@player.Name</div>
+                </div>
+
+                <div class="deck-body @(player.ReverseControls ? "reverse" : "")">
+                    <div class="deck-wave" style="color: @player.Color">
+                        @foreach (double peak in PreviewPeaks[index % PreviewPeaks.Length])
+                        {
+                            <span style="height: @(peak.ToString("0.#", CultureInfo.InvariantCulture))%"></span>
+                        }
+                    </div>
+                    <VuMeter Source="settings" @ref="meters[index]" />
+                </div>
+            </div>
+        }
+    </div>;
+
+    // ---------------------------------------------------------------- Appearance panel
+
+    // The bars' contents, built from the slot tables in Theme.cs so the panel, the theme files and
+    // the CSS cannot disagree about what a colour is called or where it goes.
+    private PaletteBar.Swatch[] DeckSwatches => [.. settings.Playback.Players.Select((p, i) =>
+        new PaletteBar.Swatch(i.ToString(CultureInfo.InvariantCulture), string.IsNullOrWhiteSpace(p.Name) ? $"Player {i + 1}" : $"Deck {p.Name}", p.Color))];
+
+    private PaletteBar.Swatch[] VuSwatches(string group) => [.. Theme.VuSlots.Where(s => s.Group == group).Select(s =>
+        new PaletteBar.Swatch(s.Target, s.Label, ColorPicker.ParseHex(settings.UIElements.GetValueOrDefault(s.Target)) ?? s.Default, s.Hint))];
+
+    private PaletteBar.Swatch[] InterfaceSwatches(string group) => [.. Theme.InterfaceSlots.Where(s => s.Group == group).Select(s =>
+        new PaletteBar.Swatch(s.Key, s.Label, Theme.PaletteColor(settings, s), s.Hint))];
     private readonly CancellationTokenSource previewCancel = new();
 
     // Every colour the panel already uses, offered as one-click swatches in each picker, so a VU
     // colour can match a deck's or one deck's the other's without copying hex codes about.
     private IEnumerable<string> ColorPresets => settings.Playback.Players.Select(p => p.Color)
-        .Concat(VuSwatchRows.SelectMany(row => row.Swatches).Select(swatch => settings.UIElements[swatch.Key]))
+        .Concat(Theme.VuSlots.Select(slot => settings.UIElements.GetValueOrDefault(slot.Target, slot.Default)))
+        .Concat(Theme.InterfaceSlots.Select(slot => Theme.PaletteColor(settings, slot)))
         .Select(ColorPicker.ParseHex)
         .OfType<string>()
         .Distinct();
 
-    // The dimmed band a meter draws in "Both" mode uses the -alt colours, which are the level
-    // colours plus alpha. Derived as each colour is picked, not only on Save, so the preview's band
-    // changes with it instead of staying the old colour.
-    private void SetVuColor(string key, string color) {
-        settings.UIElements[key] = color;
-        if(key.StartsWith("vu-color-") && key != "vu-color-off") {
-            settings.UIElements[key + "-alt"] = color + (color.Length > 4 ? "88" : "8");
-        }
-    }
+    // Derived as each colour is picked, not only on Save, so the preview's dimmed band changes with
+    // it instead of staying the old colour.
+    private void SetVuColor(string key, string color) => Theme.SetVuColor(settings, key, color);
 
-    // Drives the preview meters at the rate the decks update theirs (~30 ms), only while the
-    // Players panel is showing. A beat at 100 BPM, the first of each bar loud enough to reach the
+    // Drives the preview meters at the rate the decks update theirs (~30 ms), only while a panel
+    // with a deck preview is showing. A beat at 100 BPM, the first of each bar loud enough to reach the
     // top colour, each decaying to a floor - enough to light every colour the meter has. Each
     // deck's fader is set lower than full, so "Both" mode has a band to show, and the second deck
     // runs half a beat behind so the two do not pulse in lockstep.
@@ -503,7 +781,12 @@
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         try {
             while(await timer.WaitForNextTickAsync(cancel)) {
-                if(section != Sections.Players) continue;
+                VuMeter?[]? previewMeters = section switch {
+                    Sections.Players => playersMeters,
+                    Sections.Appearance => appearanceMeters,
+                    _ => null
+                };
+                if(previewMeters is null) continue;
 
                 for(int i = 0; i < previewMeters.Length; i++) {
                     double beats = clock.Elapsed.TotalSeconds / beatSeconds + i * 0.5;
@@ -643,6 +926,7 @@
         {
             settings = (Diyokee.Settings)Program.Settings.Clone();
             midiProfiles = Program.MidiControllersProfiles.Select(p => (MidiControllerProfile)p.Clone()).ToList();
+            themes = Theme.LoadAll();
         }
 
         base.OnParametersSet();

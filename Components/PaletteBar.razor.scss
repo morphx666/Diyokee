@@ -1,0 +1,110 @@
+// The label is a caption above the bar rather than in the dialog's label column: a bar of five
+// colours needs the whole width to print five names, and lost a hundred pixels to the column.
+.palette-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.palette-label {
+    font-size: 0.68rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--panel-background-color-light-light);
+}
+
+.palette-bar {
+    display: flex;
+    flex-direction: row;
+    gap: 3px;
+    height: 2.9rem;
+}
+
+// Sized from the content and then sharing what is left, so "Background" gets the room it needs
+// and "Dark" gives some up, rather than every name being cut to the width of the shortest. Only
+// the bar's outer corners are rounded, so the segments read as one object cut into parts.
+.segment {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    --radius-left: 2px;
+    --radius-right: 2px;
+
+    &:first-child { --radius-left: 7px; }
+    &:last-child { --radius-right: 7px; }
+
+    &.on-dark { color: #fff; }
+    &.on-light { color: #111; }
+
+    ::deep .color-picker {
+        display: flex;
+        width: 100%;
+        height: 100%;
+    }
+
+    // !important-free: these selectors out-rank ColorPicker's own .swatch-button rule.
+    ::deep .swatch-button {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: flex-start;
+        gap: 1px;
+
+        width: 100%;
+        height: 100%;
+        padding: 0.3rem 0.5rem;
+        overflow: hidden;
+
+        font: inherit;
+        text-align: left;
+        color: inherit;
+        border: none;
+        border-radius: var(--radius-left) var(--radius-right) var(--radius-right) var(--radius-left);
+
+        // A hairline inside the edge, so a segment the colour of the dialog still has a shape.
+        box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%);
+        transition: transform 120ms ease, box-shadow 120ms ease;
+
+        &:hover {
+            z-index: 1;
+            transform: translateY(-2px);
+            box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%), 0 6px 14px rgb(0 0 0 / 45%);
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--ctrl-highlight);
+            outline-offset: 2px;
+        }
+    }
+
+    &:hover .segment-edit {
+        opacity: 0.75;
+    }
+}
+
+.segment-name {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+.segment-hex {
+    font-family: var(--mono-font-family);
+    font-size: 0.6rem;
+    opacity: 0.7;
+}
+
+.segment-edit {
+    position: absolute;
+    top: 0.35rem;
+    right: 0.4rem;
+    font-size: 0.55rem;
+    opacity: 0;
+    transition: opacity 120ms ease;
+}
+

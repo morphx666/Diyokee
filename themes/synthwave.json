@@ -1,0 +1,32 @@
+{
+  "name": "Synthwave",
+  "description": "Dusky purple with magenta and indigo decks.",
+  "decks": [ "#e0457b", "#6a4bd8" ],
+  "vu": {
+    "low": "#4fe3ff",
+    "mid": "#c86bff",
+    "high": "#ff3f7f",
+    "unlit": "#322252",
+    "beat-1": "#ff4fd8",
+    "beat-2": "#4fe3ff",
+    "beat-outline": "#120a1e"
+  },
+  "interface": {
+    "background": "#120a1e",
+    "panel-deepest": "#1c1230",
+    "panel-dark": "#271a40",
+    "panel-light": "#322252",
+    "panel-lightest": "#5e4a85",
+    "text": "#f0dcff",
+    "text-muted": "#a890c8",
+    "header": "#6a1f8a",
+    "controls": "#ff4fd8",
+    "highlight": "#8fe8ff",
+    "selection": "#a12d9e",
+    "cue-points": "#ffd34f",
+    "primary": "#7a2fd0",
+    "primary-light": "#4fe3ff",
+    "secondary": "#8a1f4a",
+    "secondary-light": "#ff7a45"
+  }
+}

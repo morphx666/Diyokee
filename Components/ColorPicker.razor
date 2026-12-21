@@ -15,8 +15,8 @@
    scrolling ancestor - the settings panel is one - cannot clip it. *@
 
 <div class="color-picker">
-    <button type="button" id="@Id" class="swatch-button" style="background-color: @Value" title="@Value"
-            @onclick="Open" @ref="anchor"></button>
+    <button type="button" id="@Id" class="swatch-button" style="background-color: @Value" title="@(Title ?? Value)"
+            @onclick="Open" @ref="anchor">@ChildContent</button>
 
     @if(isOpen) {
         <div class="backdrop" @onclick="Close"></div>
@@ -66,6 +66,11 @@
 
     // Colours offered as one-click swatches, typically the others already in use nearby.
     [Parameter] public IEnumerable<string>? Presets { get; set; }
+
+    // Drawn inside the swatch button, for a caller that styles the button as something larger than
+    // a swatch - PaletteBar puts the colour's name and hex there. The tooltip defaults to the hex.
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string? Title { get; set; }
 
     [CascadingParameter] private MouseState mouseState { get; set; } = default!;
 
