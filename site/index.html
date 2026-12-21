@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diyokee DJ mixer</title>
+<meta name="claude:search" content="Brochure website for Diyokee, a free open-source two-deck DJ mixing application whose console runs in a web browser. Dark page in the app's own mauve and teal deck colours with the console screenshot, feature list, beat grid showcase, platform downloads and a link to the GitHub repository. A product landing page.">
+<meta name="description" content="Diyokee is a free, open-source two-deck DJ mixer. The audio engine runs on your computer; the console opens in your browser. Windows, Linux and macOS.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Diyokee — a two-deck DJ mixer in your browser">
+<meta property="og:description" content="Free and open source. Beat grids that bend, scratching, loops, cues, MIDI controllers and a built-in stream. Windows, Linux and macOS.">
+<meta property="og:image" content="https://diyokee.com/img/og.jpg">
+<meta property="og:url" content="https://diyokee.com/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#111214">
+<link rel="icon" type="image/png" href="img/icon.png">
+<link rel="apple-touch-icon" href="img/icon.png">
+<style>
+@font-face{font-family:"Montserrat";src:url("fonts/Montserrat-VariableFont_wght.ttf") format("truetype");font-weight:100 900;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("fonts/JetBrainsMono-VariableFont_wght.ttf") format("truetype");font-weight:100 800;font-display:swap}
+:root{
+  color-scheme:dark;
+  --bg:#111214;--bg2:#18191c;--panel:#212226;--line:#2e2f35;
+  --ink:#eeeef2;--mute:#a7a8b2;
+  --a:#c497c3;--a-deep:#977696;
+  --b:#35c0c2;--b-deep:#279597;
+  --head:#e5323c;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Montserrat",system-ui,"Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+img{max-width:100%;display:block;height:auto}
+a{color:var(--b)}
+a:focus-visible,button:focus-visible{outline:2px solid var(--b);outline-offset:3px;border-radius:6px}
+h1,h2,h3{line-height:1.08;margin:0;font-weight:700;letter-spacing:-.01em}
+h1{font-size:clamp(36px,5.2vw,58px)}
+h2{font-size:clamp(30px,3.6vw,44px)}
+h3{font-size:18px;line-height:1.3;font-weight:650}
+p{margin:0}
+.band{padding-block:clamp(48px,7vw,104px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+.lede{font-size:clamp(17px,1.5vw,19px);color:var(--mute);max-width:36em}
+.mono{font-family:var(--mono)}
+
+/* nav */
+.nav{position:sticky;top:0;z-index:10;background:rgb(17 18 20 / .86);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.nav .wrap{display:flex;align-items:center;gap:24px;height:64px;padding-inline:max(5vw,16px);max-width:calc(1240px + 10vw)}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:700;font-size:19px;margin-right:auto}
+.brand img{width:30px;height:30px}
+.nav nav{display:flex;gap:22px}
+.nav nav a{color:var(--mute);text-decoration:none;font-size:15px;font-weight:500}
+.nav nav a:hover{color:var(--ink)}
+@media(max-width:760px){.nav nav{display:none}}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:46px;padding:0 20px;border-radius:10px;font-weight:650;font-size:15.5px;text-decoration:none;border:1px solid transparent;transition:background .15s,border-color .15s}
+.btn svg{width:19px;height:19px;flex:none}
+.btn.pri{background:var(--b);color:#06191a}
+.btn.pri:hover{background:#4fd3d5}
+.btn.sec{border-color:#45464e;color:var(--ink)}
+.btn.sec:hover{border-color:var(--ink)}
+.btn.sm{min-height:38px;padding:0 14px;font-size:14px}
+.ctas{display:flex;flex-wrap:wrap;gap:12px}
+
+/* hero */
+.hero{position:relative;padding-top:clamp(40px,6vw,88px);padding-bottom:0;background:
+  radial-gradient(60% 70% at 0% 0%,rgb(151 118 150 / .28),transparent 70%),
+  radial-gradient(55% 70% at 100% 15%,rgb(39 149 151 / .26),transparent 70%),var(--bg)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:40px}
+.hero-copy{display:grid;gap:22px;max-width:760px}
+.tags{display:flex;flex-wrap:wrap;gap:8px 18px;color:var(--mute);font-size:14.5px}
+.tags span{display:inline-flex;align-items:center;gap:7px}
+.tags span::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--b)}
+.tags span:nth-child(2)::before{background:var(--a)}
+.tags span:nth-child(3)::before{background:var(--head)}
+.shot{border-radius:14px 14px 0 0;overflow:hidden;border:1px solid #3a3b42;border-bottom:0;box-shadow:0 -10px 80px rgb(0 0 0 / .5),0 0 0 6px rgb(255 255 255 / .03)}
+.hero .shot{margin-top:8px}
+@media(min-width:1000px){
+  .hero .wrap{grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:end;gap:56px}
+  .hero-copy{padding-bottom:clamp(48px,6vw,96px)}
+  .hero .shot{margin-right:calc(-5vw - 40px)}
+}
+
+/* waveform strip */
+.wave{display:block;width:100%;height:96px;background:#000;border-block:1px solid var(--line)}
+
+/* features */
+.intro{display:grid;gap:16px;margin-bottom:clamp(36px,5vw,60px)}
+.feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:40px 48px}
+.feat{display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 16px;align-content:start}
+.feat svg{grid-row:span 2;width:44px;height:44px;padding:10px;border-radius:11px;background:var(--panel);stroke:var(--b);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.feat:nth-child(even) svg{stroke:var(--a)}
+.feat p{color:var(--mute);font-size:15.5px}
+
+/* showcase */
+.alt{background:var(--bg2);border-block:1px solid var(--line)}
+.split{display:grid;gap:clamp(32px,5vw,64px);align-items:center}
+@media(min-width:960px){.split{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
+.split .txt{display:grid;gap:18px}
+.figure{border-radius:12px;overflow:hidden;border:1px solid #3a3b42;box-shadow:0 30px 80px rgb(0 0 0 / .45)}
+.ticks{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:12px}
+.ticks li{position:relative;padding-left:26px;color:var(--mute)}
+.ticks li strong{color:var(--ink);font-weight:650}
+.ticks li::before{content:"";position:absolute;left:0;top:.42em;width:10px;height:10px;border-radius:3px;background:var(--a)}
+.duo{display:grid;gap:clamp(36px,5vw,56px);margin-top:clamp(56px,7vw,96px)}
+@media(min-width:900px){.duo{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
+.duo article{display:grid;gap:14px}
+.duo .figure{margin-bottom:10px}
+.duo p{color:var(--mute)}
+.duo .figure.crop{aspect-ratio:1024/642}
+.duo .figure.crop img{width:100%;height:100%;object-fit:cover;object-position:top}
+
+/* how it works */
+.flow{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:clamp(32px,4vw,48px)}
+@media(min-width:880px){.flow{grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr) 40px minmax(0,1fr);align-items:stretch}}
+.node{background:var(--panel);border-radius:14px;padding:24px;display:grid;gap:10px;align-content:start}
+.node .lbl{font-family:var(--mono);font-size:13px;color:var(--mute)}
+.node h3{font-size:19px}
+.node p{color:var(--mute);font-size:15.5px}
+.node.mid{background:linear-gradient(160deg,#25403f,#2c2430);outline:1px solid #3d5a59}
+.arrow{display:grid;place-items:center;color:#5a5b63}
+.arrow svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:879px){.arrow svg{transform:rotate(90deg)}}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:28px 40px;margin-top:clamp(44px,5vw,64px);padding-top:clamp(32px,4vw,44px);border-top:1px solid var(--line)}
+.step{display:grid;gap:8px}
+.step b{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--b);color:#06191a;font-weight:700}
+.step p{color:var(--mute)}
+code{font-family:var(--mono);font-size:.9em;background:#2a2b31;padding:.1em .4em;border-radius:5px;color:var(--ink);overflow-wrap:anywhere}
+
+/* download */
+.dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;margin-top:clamp(28px,4vw,44px)}
+.dl a{display:grid;gap:4px;padding:20px 20px 18px;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--ink);text-decoration:none;transition:border-color .15s,transform .15s}
+.dl a:hover{border-color:var(--b);transform:translateY(-2px)}
+.dl .os{font-weight:700;font-size:18px}
+.dl .arch{color:var(--mute);font-size:14.5px}
+.dl .get{margin-top:12px;display:flex;align-items:center;gap:8px;color:var(--b);font-weight:650;font-size:14.5px}
+.dl .get svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.notes{display:grid;gap:22px;margin-top:clamp(32px,4vw,44px);color:var(--mute);font-size:15.5px}
+@media(min-width:900px){.notes{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px}}
+.notes h3{color:var(--ink);margin-bottom:8px;font-size:16.5px}
+.notes ul{margin:0;padding-left:20px;display:grid;gap:4px}
+
+/* open source */
+.oss{background:linear-gradient(90deg,var(--a-deep),var(--b-deep));color:#fff}
+.oss .wrap{display:grid;gap:28px;align-items:center}
+@media(min-width:900px){.oss .wrap{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}}
+.oss p{color:rgb(255 255 255 / .88);max-width:40em;margin-top:14px}
+.oss .ctas{justify-content:flex-start}
+@media(min-width:900px){.oss .ctas{justify-content:flex-end}}
+.oss .btn.pri{background:#111214;color:#fff}
+.oss .btn.pri:hover{background:#000}
+.oss .btn.sec{border-color:rgb(255 255 255 / .6);color:#fff}
+.oss .btn.sec:hover{border-color:#fff}
+
+footer{padding:36px max(5vw,16px);color:var(--mute);font-size:14.5px;border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+footer .brand{font-size:16px;margin-right:auto}
+footer .brand img{width:24px;height:24px}
+footer a{color:var(--mute)}
+footer a:hover{color:var(--ink)}
+.credits{flex-basis:100%;font-size:13.5px}
+
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.dl a,.btn{transition:none}}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="img/icon.png" alt="" width="30" height="30">Diyokee</a>
+    <nav aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#beat-grid">Beat grid</a>
+      <a href="#how">How it works</a>
+      <a href="#download">Download</a>
+    </nav>
+    <a class="btn sec sm" href="https://github.com/morphx666/Diyokee">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+      GitHub
+    </a>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="band hero">
+  <div class="wrap">
+    <div class="hero-copy">
+      <h1>A two-deck DJ mixer that opens in your browser</h1>
+      <p class="lede">Diyokee runs its audio engine on your computer and puts the whole console — decks, EQ, loops, cues and beat grids — in a browser tab. Free and open source, for Windows, Linux and macOS.</p>
+      <div class="ctas">
+        <a class="btn pri" href="#download">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
+          Download
+        </a>
+        <a class="btn sec" href="https://github.com/morphx666/Diyokee">View on GitHub</a>
+      </div>
+      <div class="tags"><span>MIT licensed</span><span>Windows, Linux, macOS</span><span>Work in progress</span></div>
+    </div>
+    <div class="shot">
+      <img src="img/console.webp" width="1920" height="873" alt="The Diyokee console: deck A with a mauve waveform and deck B with a teal waveform, each with play, cue, loop and jump controls, EQ knobs and a VU meter, above a track library showing artist, title, genre, BPM, key and gain.">
+    </div>
+  </div>
+</section>
+
+<canvas class="wave" id="wave" aria-hidden="true"></canvas>
+
+<section class="band" id="features">
+  <div class="wrap">
+    <div class="intro">
+      <h2>What's on the console</h2>
+      <p class="lede">The controls are the usual ones, so they're where your hands expect them. Underneath is an engine built for the details.</p>
+    </div>
+    <div class="feats">
+      <div class="feat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="12" r="4.5"/><circle cx="17" cy="12" r="4.5"/><path d="M7 12V9.5M17 12l1.8-1.8"/></svg>
+        <h3>Two decks and a mixer</h3>
+        <p>Volume, gain, a three-band EQ with presets modelled on popular mixing consoles, a resonant filter, and a crossfader.</p>
+      </div>
+      <div class="feat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h3V9H4zM10.5 18h3V5h-3zM17 18h3v-6h-3z"/></svg>
+        <h3>Tempo without the chipmunk</h3>
+        <p>Tempo and pitch move independently. Match the other deck's BPM or key with one click, and Sync keeps the two locked.</p>
+      </div>
+      <div class="feat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 15l2 2 3-4"/></svg>
+        <h3>Every track analysed</h3>
+        <p>Open a folder and each file is analysed in the background — BPM, key in Camelot notation like <span class="mono">10A</span>, gain and waveform — then cached so the next visit is instant.</p>
+      </div>
+      <div class="feat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h2l2-6 3 12 3-9 2 6 2-3h6"/></svg>
+        <h3>Scratch on the waveform</h3>
+        <p>Drag the waveform or turn a controller's platter. A purpose-built engine plays at any speed, in either direction, and follows your hand.</p>
+      </div>
+      <div class="feat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>
+        <h3>Loops, jumps and cues</h3>
+        <p>Loops and jumps from <span class="mono">¼</span> to <span class="mono">32</span> beats, a deck cue, and as many named cue points as you like. Everything snaps to the beat; hold Shift when it shouldn't.</p>
+      </div>
+      <div class="feat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="8" cy="12" r="2.5"/><path d="M14 10v4M17.5 10v4"/></svg>
+        <h3>Your MIDI controller</h3>
+        <p>Map play, cue, EQ, loops, jog wheels and more to any controller and save it as a profile. Changes apply without a restart.</p>
+      </div>
+      <div class="feat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="2.5" y="14" width="4.5" height="7" rx="1.5"/><rect x="17" y="14" width="4.5" height="7" rx="1.5"/></svg>
+        <h3>Headphones and outputs</h3>
+        <p>Send the master and the cue to different sound cards, speaker by speaker. Routing changes are heard the moment you tick the box.</p>
+      </div>
+      <div class="feat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>
+        <h3>Stream your set</h3>
+        <p>A built-in encoder serves the master output as an MP3 stream, up to <span class="mono">320</span> kbps, that any media player can tune in to.</p>
+      </div>
+      <div class="feat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <h3>Local folders and Dropbox</h3>
+        <p>Play from your own drives, network paths, or straight from a Dropbox account, streamed on demand as the track plays.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="beat-grid">
+  <div class="wrap">
+    <div class="split">
+      <div class="txt">
+        <h2>Beat grids that bend with the track</h2>
+        <p class="lede">Most software assumes one tempo for a whole track. A Diyokee grid is a chain of tempo anchors, so a record that drifts can be gridded from the first beat to the last.</p>
+        <ul class="ticks">
+          <li><strong>Drag any beat line</strong> onto the audio it belongs to.</li>
+          <li><strong>Pin a beat</strong> as a reference, and nothing before it can move.</li>
+          <li><strong>Auto</strong> measures the track and corrects the grid, including the BPM if that was the mistake. When it can't follow a track, it leaves it alone.</li>
+          <li><strong>While playing</strong>, sections that drift are time-stretched so the beat stays locked, without changing the pitch.</li>
+        </ul>
+      </div>
+      <div class="figure">
+        <img src="img/beat-grid.webp" width="1024" height="536" alt="The Track Properties dialog: artist, title, album, genre and year, downbeat, BPM, a Grid row with Edit, Auto and Reset buttons, key, and an olive waveform with beat lines drawn across it.">
+      </div>
+    </div>
+
+    <div class="duo">
+      <article>
+        <div class="figure crop"><img src="img/cues.png" width="611" height="418" style="object-position:50% 70%" alt="A deck showing a named cue point called Beat Drop on the waveform, with a cue list holding Beat Drop and Buildup and their times."></div>
+        <h3>Named cue points</h3>
+        <p>Mark the drop, the breakdown and the vocal, name them, and jump straight to any of them. The Cue tab sits beside Loop and Jump, one click away.</p>
+      </article>
+      <article>
+        <div class="figure crop"><img src="img/scratch-settings.webp" width="1024" height="642" alt="Playback settings: behaviour options, waveform measure lines, and scratching options for what happens on touch and on release, spin-up time, follow time and mouse sensitivity."></div>
+        <h3>Scratching that feels like yours</h3>
+        <p>Choose what a touch does — the hand takes over, like vinyl — what a release does, such as spinning back up to speed, and how tightly playback follows your hand.</p>
+      </article>
+      <article>
+        <div class="figure crop"><img src="img/routing.webp" width="1024" height="642" alt="The Output Routing matrix: every sound card's speakers as columns, with Master and Monitor rows of checkboxes."></div>
+        <h3>Route every output</h3>
+        <p>Each sound card and each of its speakers is a column; tick where the master and the headphone monitor go. You hear the change before you save it.</p>
+      </article>
+      <article>
+        <div class="figure crop"><img src="img/midi.png" width="1024" height="946" alt="The MIDI settings: a Pioneer DJ controller selected, and lists of mappable actions for General, Player A and Player B such as play, cue, EQ, loop and jog wheel."></div>
+        <h3>Controller profiles</h3>
+        <p>Pick the device, then build a profile for it: general actions plus a full set for each deck. Profiles are plain JSON files you can keep and share.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="how">
+  <div class="wrap">
+    <div class="intro">
+      <h2>The browser is the console, your computer is the engine</h2>
+      <p class="lede">Nothing is decoded or mixed in the browser. Diyokee's server does all the audio work through the BASS libraries and plays it straight out of your sound card, so the browser only has to draw the controls.</p>
+    </div>
+    <div class="flow">
+      <div class="node">
+        <span class="lbl">localhost:5001</span>
+        <h3>Your browser</h3>
+        <p>Shows the decks, waveforms and meters, and sends every click, drag and knob turn to the engine.</p>
+      </div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9h16l-4-4M20 15H4l4 4"/></svg></div>
+      <div class="node mid">
+        <span class="lbl">Diyokee-server</span>
+        <h3>The audio engine</h3>
+        <p>Decodes, time-stretches, scratches, filters and mixes both decks, and talks to your MIDI controller.</p>
+      </div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16m-5-5 5 5-5 5"/></svg></div>
+      <div class="node">
+        <span class="lbl">Outputs</span>
+        <h3>Speakers, headphones, stream</h3>
+        <p>The master goes to your main sound card, the cue to your headphones, and optionally out as a live MP3 stream.</p>
+      </div>
+    </div>
+
+    <div class="steps">
+      <div class="step"><b>1</b><h3>Download</h3><p>Grab the zip for your platform below and unzip it anywhere.</p></div>
+      <div class="step"><b>2</b><h3>Run</h3><p>Start <code>Diyokee-server</code>. On a Mac, run <code>./pre-run.sh</code> once first.</p></div>
+      <div class="step"><b>3</b><h3>Open</h3><p>Point a browser at <code>http://localhost:5001</code> and load a track onto each deck.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="download">
+  <div class="wrap">
+    <div class="intro">
+      <h2>Download Diyokee</h2>
+      <p class="lede">Self-contained builds: nothing to install, no .NET runtime required. Unzip and run.</p>
+    </div>
+    <div class="dl">
+      <a href="https://xfx.net/ftp/diyokee-releases/diyokee-win-x64.zip"><span class="os">Windows</span><span class="arch">x64</span><span class="get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download zip</span></a>
+      <a href="https://xfx.net/ftp/diyokee-releases/diyokee-osx-arm64.zip"><span class="os">macOS</span><span class="arch">Apple silicon</span><span class="get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download zip</span></a>
+      <a href="https://xfx.net/ftp/diyokee-releases/diyokee-osx-x64.zip"><span class="os">macOS</span><span class="arch">Intel</span><span class="get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download zip</span></a>
+      <a href="https://xfx.net/ftp/diyokee-releases/diyokee-linux-x64.zip"><span class="os">Linux</span><span class="arch">x64</span><span class="get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download zip</span></a>
+      <a href="https://xfx.net/ftp/diyokee-releases/diyokee-linux-arm64.zip"><span class="os">Linux</span><span class="arch">Arm64, including Raspberry Pi</span><span class="get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download zip</span></a>
+    </div>
+    <div class="notes">
+      <div>
+        <h3>On a Mac</h3>
+        <p>Open Terminal in the unzipped folder (usually <code>~/Downloads/diyokee-osx-x64</code>), run <code>./pre-run.sh</code>, then start <code>Diyokee-server</code> from Finder or with <code>./Diyokee-server</code>.</p>
+      </div>
+      <div>
+        <h3>Good to know</h3>
+        <ul>
+          <li>Pitch and key shifting only work on Windows for now.</li>
+          <li>The MP3 stream isn't available on Apple silicon Macs.</li>
+          <li>Diyokee is a work in progress. The full list is in <a href="https://github.com/morphx666/Diyokee/blob/master/KNOWN-ISSUES.md">known issues</a>.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band oss">
+  <div class="wrap">
+    <div>
+      <h2>Free, open source, and looking for DJs</h2>
+      <p>Diyokee is MIT licensed and built in the open with .NET and the BASS audio library. Try it on a real set, and tell us what breaks or what's missing by opening an issue on GitHub.</p>
+    </div>
+    <div class="ctas">
+      <a class="btn pri" href="https://github.com/morphx666/Diyokee">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+        Go to the repository
+      </a>
+      <a class="btn sec" href="https://github.com/morphx666/Diyokee/issues">Open an issue</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="img/icon.png" alt="" width="24" height="24">Diyokee</a>
+    <a href="https://github.com/morphx666/Diyokee">GitHub</a>
+    <a href="https://github.com/morphx666/Diyokee/blob/master/LICENSE.txt">MIT License</a>
+    <a href="https://github.com/morphx666/Diyokee/blob/master/KNOWN-ISSUES.md">Known issues</a>
+    <span>© 2026 morphx666</span>
+    <p class="credits">Built with <a href="https://www.un4seen.com/bass.html">BASS</a>, <a href="https://github.com/koenvzeijl/AspNetCore.SassCompiler">AspNetCore.SassCompiler</a>, <a href="https://github.com/BlazorExtensions/Canvas">BlazorExtensions.Canvas</a>, <a href="https://icons8.com/">Icons8</a> and <a href="https://fontawesome.com/">Font Awesome</a>.</p>
+  </div>
+</footer>
+
+<script>
+{
+  // The overview waveform strip: deck A on the left, deck B on the right, like the console.
+  const cv = document.getElementById('wave');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const bars = Array.from({length: 900}, (_, i) => {
+    const t = i / 900;
+    const phrase = Math.sin(t * Math.PI * 7) * .5 + .5;
+    const beat = i % 8 < 3 ? 1 : .55;
+    const breakdown = (t > .3 && t < .36) || (t > .74 && t < .79) ? .25 : 1;
+    return Math.min(1, (.25 + .6 * phrase * beat + .2 * rnd()) * breakdown);
+  });
+  let head = .31;
+  const draw = () => {
+    const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const step = 3, n = Math.floor(w / step), mid = h / 2;
+    for (let i = 0; i < n; i++) {
+      const left = i < n / 2;
+      const src = left ? i / (n / 2) : (i - n / 2) / (n / 2);
+      const v = bars[Math.floor(src * (bars.length - 1))];
+      const played = left ? src < head : src < head * .55 + .2;
+      g.fillStyle = left ? (played ? '#977696' : '#c497c3') : (played ? '#279597' : '#35c0c2');
+      const a = v * (h * .42);
+      g.fillRect(i * step, mid - a, step - 1, a * 2);
+    }
+    g.fillStyle = '#e5323c';
+    g.fillRect(Math.round(head * w / 2), 0, 2, h);
+    g.fillRect(Math.round(w / 2 + (head * .55 + .2) * w / 2), 0, 2, h);
+    g.fillStyle = '#111214';
+    g.fillRect(Math.round(w / 2) - 2, 0, 4, h);
+  };
+  const ro = new ResizeObserver(draw);
+  ro.observe(cv);
+  if (!still) {
+    let last = performance.now();
+    const tick = now => {
+      head += (now - last) / 400000;
+      if (head > 1) head = 0;
+      last = now;
+      draw();
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+}
+</script>
+</body>
+</html>
