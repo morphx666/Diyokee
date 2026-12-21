@@ -3,18 +3,33 @@ using static Diyokee.MediaProviders.IMediaProvider;
 
 namespace Diyokee.MediaProviders;
 
+// Browses one folder of a Dropbox account. The folder is this provider's own, not the
+// connection's: several providers can share an account's connection while each lists a
+// different folder of it, and a file's name does not depend on which of them listed it.
 public class MediaProviderDropbox : MediaProviderBase {
     private readonly DropboxConnection connection;
+    private readonly string baseFolder;
 
-    public MediaProviderDropbox(string name, DropboxConnection connection, string initialPath = "")
-        : base(name, $"{BassStreamFactory.DropboxScheme}{name}") {
+    public MediaProviderDropbox(string id, string name, DropboxConnection connection, string baseFolder, string initialPath = "")
+        : base(id, name, connection.FileName(DropboxConnection.ApiPath(baseFolder))) {
         this.connection = connection;
+        this.baseFolder = baseFolder;
         InitialPath = initialPath;
     }
 
+    // The provider's relative paths are relative to its folder; Dropbox wants them from
+    // the root of the account.
+    private string ApiPath(string relativePath) => DropboxConnection.ApiPath(baseFolder, relativePath);
+
+    // From the root of the account, not from this provider's folder, so the name - and
+    // with it the track's cue points, beat grid and analysis in the cache - survives the
+    // provider being renamed, re-pointed, or removed and added again.
+    public override string FileName(string relativePath, string file) {
+        return connection.FileName(DropboxConnection.ApiPath(baseFolder, relativePath, file));
+    }
+
     public override List<MediaFolder> Directories(string relativePath) {
-        string path = connection.DropboxPath(relativePath);
-        return [.. ListAll(path, false)
+        return [.. ListAll(ApiPath(relativePath), false)
                     .Where(e => e.IsFolder)
                     .Select(e => new MediaFolder(
                         e.Name,
@@ -24,15 +39,14 @@ public class MediaProviderDropbox : MediaProviderBase {
     }
 
     public override List<string> Files(string relativePath) {
-        string path = connection.DropboxPath(relativePath);
-        return [.. ListAll(path, false)
+        return [.. ListAll(ApiPath(relativePath), false)
                     .Where(e => e.IsFile && supportedExtensions.Contains(Path.GetExtension(e.Name).ToLower()))
                     .Select(e => e.Name)
                     .OrderBy(n => n)];
     }
 
     public override List<string> Search(string relativePath, string query, bool recursive) {
-        string basePath = connection.DropboxPath(relativePath);
+        string basePath = ApiPath(relativePath);
         return [.. ListAll(basePath, recursive)
                     .Where(e => e.IsFile
                                 && supportedExtensions.Contains(Path.GetExtension(e.Name).ToLower())

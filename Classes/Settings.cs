@@ -35,11 +35,19 @@ namespace Diyokee {
         }
 
         public class MediaProvider {
+            // Fixed for the provider's lifetime, so nothing has to key on the name, which is
+            // only a label. A provider read from a file that predates it gets one here, and
+            // the autosave writes it back.
+            [JsonProperty("id")] public string Id { get; set; } = Guid.NewGuid().ToString("N");
             [JsonProperty("type")] public string Type { get; set; } = "local";
             [JsonProperty("name")] public string Name { get; set; } = "Local";
             [JsonProperty("root-directory")] public string RootDirectory { get; set; } = "";
             [JsonProperty("initial-path")] public string InitialPath { get; set; } = "";
             [JsonProperty("refresh-token")] public string RefreshToken { get; set; } = "";
+            // Dropbox only: the account the refresh token belongs to. Dropbox filenames are
+            // keyed on it (see DropboxConnection), so a provider without one has to be
+            // connected again before it can be used.
+            [JsonProperty("account-id")] public string AccountId { get; set; } = "";
         }
 
         public class EncoderOptions {

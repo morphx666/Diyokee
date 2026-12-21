@@ -3,10 +3,13 @@ using static Diyokee.MediaProviders.IMediaProvider;
 namespace Diyokee.MediaProviders;
 
 public class MediaProviderLocal : MediaProviderBase {
-    public MediaProviderLocal(string name, string rootPath) : base(name, rootPath) { }
-
-    public MediaProviderLocal(string name, string rootPath, string initialPath) : base(name, rootPath) {
+    public MediaProviderLocal(string id, string name, string rootPath, string initialPath = "") : base(id, name, rootPath) {
         InitialPath = initialPath;
+    }
+
+    // The full path on disk: where the file is, whatever the provider is called or rooted at.
+    public override string FileName(string relativePath, string file) {
+        return Path.Combine(RootPath, relativePath, file);
     }
 
     public override List<MediaFolder> Directories(string relativePath) {
