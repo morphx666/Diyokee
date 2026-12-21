@@ -400,3 +400,80 @@
         }
     }
 }
+
+// ---------------------------------------------------------------- About panel
+
+.about-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.25rem 0 0.5rem;
+
+    img {
+        width: 64px;
+        height: 64px;
+    }
+
+    .app-name {
+        font-size: 1.4rem;
+        font-weight: 600;
+        color: var(--text-white);
+    }
+
+    .app-version {
+        font-family: var(--mono-font-family);
+        font-size: 0.85rem;
+        color: var(--ctrl-highlight);
+    }
+
+    .app-runtime {
+        font-size: 0.7rem;
+        color: var(--panel-background-color-light-light);
+    }
+}
+
+.contributor {
+    & + .contributor {
+        margin-top: 0.6rem;
+        padding-top: 0.6rem;
+        border-top: 1px solid var(--panel-background-color-dark);
+    }
+
+    .contributor-name {
+        display: flex;
+        align-items: baseline;
+        gap: 0.6rem;
+        font-size: 0.95rem;
+        font-weight: 500;
+
+        a {
+            color: var(--text-white);
+            text-decoration: none;
+
+            &:hover { text-decoration: underline; }
+        }
+    }
+
+    .contributor-role {
+        font-size: 0.7rem;
+        font-weight: normal;
+        color: var(--panel-background-color-light-light);
+    }
+
+    ul {
+        margin: 0.3rem 0 0;
+        padding-left: 1.2rem;
+        font-size: 0.8rem;
+        color: var(--ctrl-highlight-soft);
+
+        li + li { margin-top: 0.15rem; }
+    }
+}
+
+.about-links a {
+    color: var(--primary-light);
+    text-decoration: none;
+
+    &:hover { text-decoration: underline; }
+}

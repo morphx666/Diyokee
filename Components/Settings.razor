@@ -341,6 +341,51 @@
                     <MidiControllers Settings="settings" MidiProfiles="midiProfiles" @ref="midiControllersComponent" />
                 </div>
             </div>
+
+            @* ---------------------------------------------------------------- About *@
+            @* Contributors come from Classes/Contributors.cs, so crediting someone new never touches
+               this markup. *@
+            <div class="panel about-panel @(section == Sections.About ? "active" : "")">
+                <div class="about-header">
+                    <img src="images/app-icon.png" alt="" />
+                    <div>
+                        <div class="app-name">Diyokee</div>
+                        <div class="app-version">Version @AppVersion</div>
+                        <div class="app-runtime">@System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription &middot; @Runtime.Platform</div>
+                    </div>
+                </div>
+
+                <div class="group">
+                    <div class="group-title">Contributors</div>
+
+                    @foreach (var contributor in Contributors.All)
+                    {
+                        <div class="contributor">
+                            <div class="contributor-name">
+                                @if (contributor.Url is null)
+                                {
+                                    <span>@contributor.Name</span>
+                                }
+                                else
+                                {
+                                    <a href="@contributor.Url" target="_blank" rel="noopener">@contributor.Name</a>
+                                }
+                                <span class="contributor-role">@contributor.Role</span>
+                            </div>
+                            <ul>
+                                @foreach (string contribution in contributor.Contributions)
+                                {
+                                    <li>@contribution</li>
+                                }
+                            </ul>
+                        </div>
+                    }
+                </div>
+
+                <div class="note about-links">
+                    <a href="https://github.com/morphx666/Diyokee" target="_blank" rel="noopener"><i class="fa-brands fa-github"></i> github.com/morphx666/Diyokee</a>
+                </div>
+            </div>
         </div>
     </div>
 </ModalDialog>
@@ -354,7 +399,7 @@
     [Parameter]
     public EventCallback OnClose { get; set; } = default!;
 
-    private enum Sections { General, Audio, Library, Playback, Players, Midi }
+    private enum Sections { General, Audio, Library, Playback, Players, Midi, About }
 
     private readonly record struct NavItem(Sections Section, string Label, string Icon);
 
@@ -365,7 +410,10 @@
         new(Sections.Playback, "Playback", "fa-play"),
         new(Sections.Players, "Players", "fa-record-vinyl"),
         new(Sections.Midi, "MIDI", "fa-plug"),
+        new(Sections.About, "About", "fa-circle-info"),
     ];
+
+    private static readonly string AppVersion = typeof(Program).Assembly.GetName().Version?.ToString() ?? "unknown";
 
     private Sections section = Sections.General;
 
