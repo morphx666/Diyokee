@@ -60,23 +60,39 @@
             <div class="panel @(section == Sections.Library ? "active" : "")">
                 <div class="group">
                     <div class="group-title">Media Providers</div>
-                    <div class="media-providers scroller">
+                    @* One row per provider, growing downwards. Keyed on the provider so removing one
+                       does not hand its neighbour's component state (a half-finished Dropbox sign-in)
+                       to the row that slides up into its place. *@
+                    <div class="media-providers">
+                        @if (settings.MediaProviders.Count > 0)
+                        {
+                            <div class="column-titles">
+                                <span class="column-title type">Type</span>
+                                <span class="column-title name">Name</span>
+                                <span class="column-title">Location</span>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="note empty">No media providers yet. Add a folder or a Dropbox account to browse your music.</div>
+                        }
+
                         @foreach (var provider in settings.MediaProviders)
                         {
-                            <MediaProvider Provider="provider" OnDeleteProvider="@(() => DeleteProvider(provider))" />
+                            <MediaProvider @key="provider"
+                                           Provider="provider"
+                                           NameConflict="@(settings.MediaProviders.Count(p => p.Name == provider.Name) > 1)"
+                                           OnDeleteProvider="@(() => DeleteProvider(provider))" />
                         }
-                        <div class="add-provider-menu">
-                            <button class="button-add-provider" onclick="@ToggleAddMenu"><i class="fa-solid fa-circle-plus"></i></button>
-                            @if (showAddMenu)
-                            {
-                                <div class="add-provider-dropdown">
-                                    <button onclick="@(() => AddProvider("local"))"><i class="fa-solid fa-folder"></i> Local</button>
-                                    <button onclick="@(() => AddProvider("dropbox"))"><i class="fa-brands fa-dropbox"></i> Dropbox</button>
-                                </div>
-                            }
+
+                        <div class="add-providers">
+                            <button @onclick="OpenAddFolder"><i class="fa-solid fa-folder-plus"></i> Add Folder</button>
+                            <button @onclick="AddDropboxProvider"><i class="fa-brands fa-dropbox"></i> Add Dropbox</button>
                         </div>
                     </div>
                 </div>
+
+                <FolderBrowser OnFolderSelected="AddLocalProvider" @ref="addFolderBrowser" />
             </div>
 
             @* ---------------------------------------------------------------- Playback *@
@@ -502,30 +518,52 @@
         settings.MediaProviders.Remove(provider);
     }
 
-    private bool showAddMenu = false;
+    private FolderBrowser addFolderBrowser = null!;
 
-    private void ToggleAddMenu()
+    // A local provider starts from its folder: pick the folder and the provider exists, named after
+    // it. Cancelling the browser adds nothing, so there is no half-made "New Local Provider" row to
+    // fill in or delete afterwards.
+    private async Task OpenAddFolder()
     {
-        showAddMenu = !showAddMenu;
+        await addFolderBrowser.Open(MediaProviders.MediaProviderLocal.DefaultDirectory);
     }
 
-    private void AddProvider(string type)
+    private void AddLocalProvider(string folder)
     {
-        showAddMenu = false;
-        var newProvider = type == "dropbox"
-            ? new Diyokee.Settings.MediaProvider()
-            {
-                Type = "dropbox",
-                Name = "New Dropbox Provider",
-                RootDirectory = ""
-            }
-            : new Diyokee.Settings.MediaProvider()
-            {
-                Type = "local",
-                Name = "New Local Provider",
-                RootDirectory = MediaProviders.MediaProviderLocal.DefaultDirectory
-            };
-        settings.MediaProviders.Add(newProvider);
+        if (string.IsNullOrWhiteSpace(folder)) return;
+
+        // A drive root has no file name ("D:\" -> ""), so it is named after the path itself.
+        string name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        settings.MediaProviders.Add(new Diyokee.Settings.MediaProvider()
+        {
+            Type = "local",
+            Name = UniqueProviderName(string.IsNullOrEmpty(name) ? folder : name),
+            RootDirectory = folder
+        });
+    }
+
+    // Dropbox cannot start from a folder - there is no account to browse until it is connected - so
+    // the row is added straight away and offers Connect in place of the location.
+    private void AddDropboxProvider()
+    {
+        settings.MediaProviders.Add(new Diyokee.Settings.MediaProvider()
+        {
+            Type = "dropbox",
+            Name = UniqueProviderName("Dropbox"),
+            RootDirectory = ""
+        });
+    }
+
+    // Provider names are keys (the remembered folder and the dropbox:// scheme are looked up by
+    // them), so a new provider never takes one that is already in use: "Music", "Music 2", ...
+    private string UniqueProviderName(string baseName)
+    {
+        string name = baseName;
+        for (int i = 2; settings.MediaProviders.Any(p => p.Name == name); i++)
+        {
+            name = $"{baseName} {i}";
+        }
+        return name;
     }
 
     private async Task CleanupDatabase()
