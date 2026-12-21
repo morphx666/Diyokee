@@ -44,6 +44,17 @@
                             </InputSelect>
                         </div>
                     </div>
+                    <div class="field">
+                        <label for="privacy-mode">Privacy Mode</label>
+                        <div class="select-container">
+                            <InputSelect id="privacy-mode" @bind-value="settings.PrivacyMode">
+                                <option value="@PrivacyModes.Off">Off</option>
+                                <option value="@PrivacyModes.Brackets">Blur text in () and []</option>
+                                <option value="@PrivacyModes.Full">Blur the whole track name</option>
+                            </InputSelect>
+                        </div>
+                        <span class="info">(decks only)</span>
+                    </div>
                 </div>
             </div>
 

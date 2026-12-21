@@ -17,6 +17,15 @@ namespace Diyokee {
         Both        // plus the track's own level, dimmed, above it
     }
 
+    // What the decks blur of the loaded track, so someone watching the screen cannot read off the
+    // name of something obscure. Decks only: the browser is the DJ's own view and has to stay
+    // readable to pick the next track. Applied by Classes/TrackPrivacy.cs.
+    public enum PrivacyModes {
+        Off,
+        Brackets,   // blur what is inside () and [] - the mix, remix, edit or label
+        Full        // blur the title, artist and album whole
+    }
+
     public class Settings {
         public class EqualizerProfile {
             public string Name { get; set; } = string.Empty;
@@ -130,6 +139,7 @@ namespace Diyokee {
         [JsonProperty("midi-device-name")] public string MidiDeviceName { get; set; } = "";
         [JsonProperty("midi-profile-name")] public string MidiProfileName { get; set; } = "";
         [JsonProperty("key-notation")] public KeyTools.Notations KeyNotation { get; set; } = KeyTools.Notations.CamelotKey;
+        [JsonProperty("privacy-mode")] public PrivacyModes PrivacyMode { get; set; } = PrivacyModes.Off;
 
         public List<EqualizerProfile> EqualizerProfiles { get; } = [];
 

@@ -1,0 +1,22 @@
+@* One deck tag line under Settings.PrivacyMode - see Classes/TrackPrivacy.cs. Its own component
+   so the split runs only when the text or the mode changes, not on every playback tick of the
+   Player around it. *@
+
+@foreach(var segment in segments) {
+    @if(segment.Obscured) {
+        <span class="obscured">@segment.Text</span>
+    } else {
+        @segment.Text
+    }
+}
+
+@code {
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public PrivacyModes Mode { get; set; }
+
+    private IReadOnlyList<TrackPrivacy.Segment> segments = [];
+
+    protected override void OnParametersSet() {
+        segments = TrackPrivacy.Split(Text, Mode);
+    }
+}

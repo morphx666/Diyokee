@@ -1,0 +1,5 @@
+// In em so it scales with the line: the title is drawn larger than the artist and album.
+.obscured {
+    filter: blur(0.3em);
+    user-select: none;
+}
