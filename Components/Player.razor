@@ -272,8 +272,41 @@
         return head * Files.TimeSlice / WaveformBarWidth;
     }
 
-    private long SecondsToWaveformHead(double seconds) {
-        return (long)(seconds / Files.TimeSlice * WaveformBarWidth);
+    // The playhead as the synced waveforms draw it, read once per MonitorPlayback tick: position in
+    // head units, speed in head units a second, and when it was read on ClockMs. The browser
+    // extrapolates between readings (Waveform.razor.js), which is what makes the waveform scroll
+    // on the display's frame clock instead of jumping once per tick - so the speed matters as
+    // much as the position, and the timestamp is what keeps the circuit's jitter out of it.
+    [JsonIgnore] public double HeadPosition { get; private set; }
+    [JsonIgnore] public double HeadRate { get; private set; }
+    [JsonIgnore] public double HeadStampMs { get; private set; }
+
+    private static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    public static double ClockMs => clock.Elapsed.TotalMilliseconds;
+
+    // How fast the heard position is moving, in track seconds per second. The engine's velocity is
+    // in source time; the tempo stream after it runs that faster or slower again.
+    //
+    // Asks the MIXER whether the deck is running. A deck is paused with BASS_Mixer_ChannelPause,
+    // and BASS_ChannelIsActive - what MonitorPlayback tests - still says PLAYING for a decoding
+    // channel paused that way. Nor is the engine's velocity enough on its own: a freshly loaded
+    // engine reports play speed until a seek or a scratch first tells it otherwise. Taking either
+    // at its word told the browser a parked deck was moving, so it ran the waveform ahead and the
+    // next reading pulled it back, every tick - the lines flickered by a pixel or two.
+    private double TrackSpeed() {
+        if(engine == null || masterSplitterHandle == 0) return 0;
+        if(BassMix.BASS_Mixer_ChannelIsActive(masterSplitterHandle) != BASSActive.BASS_ACTIVE_PLAYING) return 0;
+        double tempo = (1.0 + ReScaleTempoFader()) * (double.IsFinite(warpFactor) ? warpFactor : 1.0);
+        double speed = engine.Velocity * tempo;
+        return double.IsFinite(speed) ? speed : 0;
+    }
+
+    private void SampleHead(double head, double headRate) {
+        HeadPosition = head;
+        HeadRate = headRate;
+        HeadStampMs = ClockMs;
+        waveform?.SetMotion(head, headRate, HeadStampMs);
+        if(waveformFull != null) waveformFull.PlaybackHead = (long)head;
     }
 
     // Track position currently being heard. The engine maps the mixer's report of how far into
@@ -1794,12 +1827,12 @@
                 if(waveformFull!.IsMouseDown) {
                     // The overview waveform is absolute: dragging it means "go here", not "scratch".
                     SeekSeconds(WaveformHeadToSeconds(waveformFull.PlaybackHead));
-                    waveform!.PlaybackHead = waveformFull.PlaybackHead;
+                    SampleHead(waveformFull.PlaybackHead, 0);
                 } else {
                     // Both during normal playback and during a scratch the display follows the
                     // audio rather than the hand, so what is drawn is what is actually heard.
-                    waveform!.PlaybackHead = SecondsToWaveformHead(PositionSeconds);
-                    waveformFull.PlaybackHead = waveform.PlaybackHead;
+                    double headsPerSecond = WaveformBarWidth / Files.TimeSlice;
+                    SampleHead(PositionSeconds * headsPerSecond, TrackSpeed() * headsPerSecond);
                 }
             } else if(IsPlaying && masterSplitterHandle != 0) {
                 // The handle test keeps this off ApplyAudioDeviceChanges' back: the splitters are
@@ -1809,15 +1842,17 @@
                 CreateStreams();
                 SeekSeconds(LengthSeconds);
             } else if(waveform != null && waveformFull != null && !waveformFull.IsMouseDown) {
-                // Paused, but a cue, a jump or a beat snap still moves the playhead, and the
-                // canvas below is redrawn either way - so without this the buttons looked dead
-                // even though the engine had moved.
-                waveform.PlaybackHead = SecondsToWaveformHead(PositionSeconds);
-                waveformFull.PlaybackHead = waveform.PlaybackHead;
+                // Paused, but a cue, a jump or a beat snap still moves the playhead - so without
+                // this the buttons looked dead even though the engine had moved. Speed 0: a
+                // paused deck is not going anywhere, so the browser has nothing to extrapolate.
+                SampleHead(PositionSeconds * WaveformBarWidth / Files.TimeSlice, 0);
             }
 
-            if(waveform != null && intervals % 2 == 0) await waveform.Refresh();
-            if(waveformFull != null && intervals % 16 == 0) await waveformFull.Refresh();
+            // Every tick: this no longer repaints anything, it only hands the browser a fresh
+            // reading to steer by - a few dozen bytes. The overview only repaints when its content
+            // changes, so it can afford to move its cursor more often than it used to.
+            if(waveform != null) await waveform.Refresh();
+            if(waveformFull != null && intervals % 4 == 0) await waveformFull.Refresh();
 
             if(++intervals >= 1000) intervals = 0;
         }

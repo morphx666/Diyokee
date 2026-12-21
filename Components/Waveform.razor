@@ -4,7 +4,9 @@
 @using Diyokee
 @using System.Globalization
 @using static Diyokee.DFile
+@using System.Runtime.CompilerServices
 @inject IJSRuntime JS
+@implements IAsyncDisposable
 
 <MouseSupport OnMouseEvent="@HandleMouseEvent">
     <div class="waveform-container @(ShowsRuler ? "ruled" : "")">
@@ -52,10 +54,47 @@
     private long lastPlaybackHead = -1;
     private bool forceReRender = false;
 
+    // The overview's content, as it was last drawn. The cursor is a CSS element, so the overview
+    // only needs repainting when one of these changes - not every time the playhead moves.
+    private int fullSignature;
+
+    // The synced waveform is drawn by Waveform.razor.js, on the browser's own frame clock. These
+    // track what has already been handed to it, so each tick sends only what changed.
+    private IJSObjectReference? module;
+    private bool attached;
+    private int sceneSignature;
+    private double[]? sentPeaks;
+    private Motion? sentMotion;
+    private int motionInFlight;
+
     [Parameter]
     public string CssColor { get; set; } = "#444";
 
-    public long PlaybackHead { get; set; }
+    // Where the playhead was, in head units (pixels at the current zoom, before any tempo
+    // scaling), how fast it was moving in head units a second, and when that was read on
+    // Player.ClockMs. The synced waveform extrapolates from this between readings.
+    //
+    // One immutable object so the playback thread can replace it while the dispatcher reads it
+    // without the three ever coming from different ticks. Head is a double: rounding it to whole
+    // pixels, as PlaybackHead does, made every frame step by 1 or 2 px at random.
+    private sealed record Motion(double Head, double Rate, double Stamp);
+    private volatile Motion motion = new(0, 0, 0);
+
+    private double head => motion.Head;
+
+    public long PlaybackHead {
+        get => (long)motion.Head;
+        set => motion = motion with { Head = value };
+    }
+
+    public void SetMotion(double head, double rate, double stampMs) {
+        // A parked deck is re-read every tick. Only the timestamp would change, and a stopped
+        // playhead does not need one, so keep the old sample and send nothing.
+        Motion previous = motion;
+        if(rate == 0 && previous.Rate == 0 && head == previous.Head) return;
+
+        motion = new Motion(head, rate, stampMs);
+    }
 
     [Parameter]
     public Modes Mode { get; set; } = Modes.AudioSynced;
@@ -134,7 +173,7 @@
         double tempoFactor = BpmAwareScale ? Player.ReScaleTempoFader() + 1.0 : 1.0;
         double cw = canvasWidth / canvasRatio;
         double cw2 = canvasWidth / (canvasRatio * 2);
-        double pbh = PlaybackHead / tempoFactor;
+        double pbh = head / tempoFactor;
         var anchors = Player.File.BeatGridMarkers;
 
         foreach(var beat in Player.Grid.Beats) {
@@ -163,15 +202,242 @@
 
     public async Task ForceReRender() {
         forceReRender = true;
+        if(Mode == Modes.AudioSynced) sceneSignature = 0;
         await InvokeAsync(StateHasChanged);
     }
 
+    // Called on every playback tick. Neither mode repaints just because the playhead moved: the
+    // synced waveform is animated by the browser from the motion sample, and the overview's
+    // cursor is a CSS element.
     public async Task Refresh() {
-        if(lastPlaybackHead != PlaybackHead) {
-            lastPlaybackHead = PlaybackHead;
-            forceReRender = true;
+        if(Mode == Modes.AudioSynced) {
+            await InvokeAsync(PushToCanvas);
+
+            // The beat handles are real elements placed from the playhead, so while they exist
+            // they still need a render to follow it.
+            if(GridEditing && lastPlaybackHead != PlaybackHead) {
+                lastPlaybackHead = PlaybackHead;
+                await InvokeAsync(StateHasChanged);
+            }
+            return;
         }
-        await InvokeAsync(StateHasChanged);
+
+        bool contentChanged = Player != null && FullSignature() != fullSignature;
+        if(contentChanged) forceReRender = true;
+
+        if(contentChanged || lastPlaybackHead != PlaybackHead) {
+            lastPlaybackHead = PlaybackHead;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    // Everything RenderWaveformFull draws from. A cue, a grid edit or a newly loaded track changes
+    // it; playback does not.
+    private int FullSignature() {
+        var h = new HashCode();
+        h.Add(canvasWidth);
+        h.Add(canvasHeight);
+        h.Add(canvasRatio);
+        h.Add(CssColor);
+        h.Add(Warped);
+        h.Add(ShowBarLines);
+        h.Add(ShowGridDetail);
+        h.Add(GridEditing);
+        h.Add(RuntimeHelpers.GetHashCode(Player.Peaks));
+        h.Add(RuntimeHelpers.GetHashCode(Player.Grid));
+        h.Add(Player.MaxPeak);
+        h.Add(Player.WaveformBarWidth);
+        h.Add(Player.SecondsToPosX);
+
+        DFile? file = Player.File;
+        if(file != null) {
+            h.Add(file.Duration);
+            foreach(CuePoint cp in file.CuePoints) h.Add(cp.Position);
+        }
+
+        return h.ToHashCode();
+    }
+
+    // Everything the synced waveform draws apart from the bars and the playhead.
+    private int SceneSignature(double tempoFactor) {
+        var h = new HashCode();
+        h.Add(canvasWidth);
+        h.Add(canvasHeight);
+        h.Add(canvasRatio);
+        h.Add(CssColor);
+        h.Add(ShowBarLines);
+        h.Add(ShowGridDetail);
+        h.Add(GridEditing);
+        h.Add(tempoFactor);
+        h.Add(Player.WaveformBarWidth);
+        h.Add(Player.SecondsToPosX);
+        h.Add(RuntimeHelpers.GetHashCode(Player.Grid));    // replaced, never edited in place
+
+        DFile? file = Player.File;
+        if(file != null) {
+            h.Add(file.BPM);
+            foreach(CuePoint cp in file.CuePoints) {
+                h.Add(cp.Position);
+                h.Add(cp.Name);
+            }
+            foreach(BeatGridMarker a in file.BeatGridMarkers) {
+                h.Add(a.Position);
+                h.Add(a.BPM);
+                h.Add(a.IsReference);
+            }
+        }
+
+        h.Add(Player.Loop.Enabled);
+        h.Add(Player.Loop.Start);
+        h.Add(Player.Loop.End);
+
+        h.Add(RuntimeHelpers.GetHashCode(ghostBeats));
+        h.Add(draggedBeat);
+        h.Add(draggingAnchor);
+
+        return h.ToHashCode() | 1;     // never 0, which ForceReRender uses to mean "resend"
+    }
+
+    // Hands the synced waveform whatever has changed since the last call: the peaks when a track
+    // is loaded, the scene when something drawn on it changes, and the playhead on every tick.
+    // Must run on the renderer's dispatcher. Nothing here awaits the browser, so a slow client
+    // cannot stall MonitorPlayback.
+    private void PushToCanvas() {
+        if(module == null || !attached || canvas == null || Player == null) return;
+
+        ElementReference target = canvas.CanvasReference;
+
+        try {
+            double[] peaks = Player.Peaks;
+            if(!ReferenceEquals(peaks, sentPeaks)) {
+                double max = Player.MaxPeak;
+                double[] normalised = new double[peaks.Length];
+                for(int i = 0; i < peaks.Length; i++) {
+                    normalised[i] = max > 0 ? Math.Round(peaks[i] / max, 4) : 0;
+                }
+                sentPeaks = peaks;
+                _ = Send("setPeaks", target, normalised);
+            }
+
+            double tempoFactor = BpmAwareScale ? Player.ReScaleTempoFader() + 1.0 : 1.0;
+            int signature = SceneSignature(tempoFactor);
+            if(signature != sceneSignature) {
+                object scene = BuildScene(tempoFactor);
+                sceneSignature = signature;
+                _ = Send("setScene", target, scene);
+            }
+        } catch(InvalidOperationException) {
+            // A cue or anchor list changed under the enumeration. The signature was not stored,
+            // so the next tick tries again.
+        }
+
+        Motion current = motion;
+        if(current != sentMotion && Interlocked.Exchange(ref motionInFlight, 1) == 0) {
+            sentMotion = current;
+            _ = SendMotion(target, current);
+        }
+    }
+
+    // At most one motion sample is in flight. If the browser falls behind, the samples it would
+    // have queued are dropped rather than delivered late - only the newest one is worth anything.
+    private async Task SendMotion(ElementReference target, Motion sample) {
+        try {
+            await module!.InvokeVoidAsync("setMotion", target, sample.Head, sample.Rate, sample.Stamp);
+        } catch(Exception ex) when(ex is JSDisconnectedException or TaskCanceledException or JSException) {
+        } finally {
+            Volatile.Write(ref motionInFlight, 0);
+        }
+    }
+
+    private async Task Send(string method, ElementReference target, object payload) {
+        try {
+            await module!.InvokeVoidAsync(method, target, payload);
+        } catch(Exception ex) when(ex is JSDisconnectedException or TaskCanceledException or JSException) {
+        }
+    }
+
+    // What to draw over the bars, worked out here so the browser only has to place it. The split
+    // between the two line lists is the one RenderWaveform used to make inline:
+    //
+    // A downbeat is left out of the beat lines only when the bar lines are going to draw it: all
+    // of them when bar lines are on, or the deck's single cyan downbeat when they are not. Leaving
+    // every downbeat out regardless is what once made turning bar lines off on the decks DELETE
+    // every fourth beat line rather than demote it to an ordinary one.
+    //
+    // Beat lines run the full height of the canvas. Grid mode brightens them instead of changing
+    // their geometry - same lines, they just look grabbable.
+    private object BuildScene(double tempoFactor) {
+        DFile? file = Player.File;
+        BeatGrid g = Player.Grid;
+
+        bool barLines = ShowBarLines || ShowGridDetail || GridEditing;
+        bool gridDetail = ShowGridDetail || GridEditing;
+
+        List<double> beats = [];
+        List<double> bars = [];
+        if(file != null && g.Beats.Count > 0) {
+            int trackDownbeat = g.DownbeatIndex;
+            for(int i = 0; i < g.Beats.Count; i++) {
+                BeatGrid.Beat beat = g.Beats[i];
+                if(beat.IsDownbeat && (barLines || i == trackDownbeat)) {
+                    if(barLines) bars.Add(beat.Seconds);
+                    continue;
+                }
+                beats.Add(beat.Seconds);
+            }
+
+            // Gridding wants every bar; a deck wants the one line it has always had.
+            if(!barLines) bars.Add(g.Beats[trackDownbeat].Seconds);
+        }
+
+        // Custom markers are drawn whether or not editing is on: they say "this track's grid has
+        // been changed, and here is where", which is exactly what you want to know before deciding
+        // to edit it. Only the ghosts and the drag readout are edit-mode furniture.
+        object[]? anchors = null;
+        if(file != null && gridDetail) {
+            anchors = [.. file.BeatGridMarkers.Select(a => {
+                var tint = a.IsReference ? (200, 200, 200) : AnchorTint(a.BPM, file.BPM);
+                return new { p = a.Position, r = a.IsReference, t = new[] { tint.Item1, tint.Item2, tint.Item3 } };
+            })];
+        }
+
+        object? drag = null;
+        if(file != null && GridEditing && !double.IsNaN(draggedBeat) && draggingAnchor >= 0) {
+            // Dragging a beat is really setting a tempo, and this is what it is being set to.
+            double bpm = g.TempoAt(draggedBeat);
+            var tint = AnchorTint(bpm, file.BPM);
+            drag = new { s = draggedBeat, label = $"{bpm:0.00}", t = new[] { tint.R, tint.G, tint.B } };
+        }
+
+        Loop loop = Player.Loop;
+
+        return new {
+            ratio = canvasRatio,
+            color = CssColor,
+            loopColor = CssColor + "55",
+            barWidth = (double)Player.WaveformBarWidth,
+            headPerSecond = Player.WaveformBarWidth / Files.TimeSlice,
+            secondsToPosX = Player.SecondsToPosX,
+            tempoFactor,
+            gridDetail = file != null && gridDetail,
+            gridEditing = file != null && GridEditing,
+            beats,
+            bars,
+            anchors,
+            ghosts = file != null && GridEditing ? ghostBeats : null,
+            drag,
+            loop = loop.Enabled ? new { s = loop.Start, e = loop.End } : null,
+            cues = file?.CuePoints.Select(cp => new { p = cp.Position, n = cp.Name }).ToArray(),
+        };
+    }
+
+    public async ValueTask DisposeAsync() {
+        if(module == null) return;
+        try {
+            if(attached && canvas != null) await module.InvokeVoidAsync("detach", canvas.CanvasReference);
+            await module.DisposeAsync();
+        } catch(Exception ex) when(ex is JSDisconnectedException or TaskCanceledException or JSException) {
+        }
     }
 
     [JSInvokable]
@@ -265,13 +531,13 @@
 
         double tempoFactor = BpmAwareScale ? Player.ReScaleTempoFader() + 1.0 : 1.0;
         double cw2 = canvasWidth / (canvasRatio * 2);
-        double head = PlaybackHead / tempoFactor;
+        double scaledHead = head / tempoFactor;
 
         double bestDistance = ReachPx;
         double found = double.NaN;
 
         foreach(var beat in Player.Grid.Beats) {
-            double x = beat.Seconds * Player.SecondsToPosX / tempoFactor + cw2 - head;
+            double x = beat.Seconds * Player.SecondsToPosX / tempoFactor + cw2 - scaledHead;
             double distance = Math.Abs(px - x);
             if(distance < bestDistance) {
                 bestDistance = distance;
@@ -287,8 +553,8 @@
         double tempoFactor = BpmAwareScale ? Player.ReScaleTempoFader() + 1.0 : 1.0;
         double cw2 = canvasWidth / (canvasRatio * 2);
         double px = mouseState.X - (canvasBounds?.X ?? 0);
-        double head = PlaybackHead / tempoFactor;
-        return (px - cw2 + head) * tempoFactor / Player.SecondsToPosX;
+        double scaledHead = head / tempoFactor;
+        return (px - cw2 + scaledHead) * tempoFactor / Player.SecondsToPosX;
     }
 
     // ANY beat line is a handle, grabbable anywhere down the canvas - not a separate widget parked
@@ -359,20 +625,31 @@
             if(resized) return;
         }
 
+        if(Mode == Modes.AudioSynced) {
+            if(module == null) {
+                module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Waveform.razor.js");
+            }
+            if(!attached) {
+                await module.InvokeVoidAsync("attach", canvas!.CanvasReference);
+                attached = true;
+            }
+
+            // A render means a parameter may have changed - colour, bar lines, grid mode - and
+            // the scene signature picks up whichever did.
+            forceReRender = false;
+            PushToCanvas();
+            return;
+        }
+
         if(forceReRender) {
-            if((ctx = await canvas.CreateCanvas2DAsync()) != null) {
+            // Created once: each call is a round trip to the browser, and the context it wraps is
+            // the canvas's own, which never changes.
+            if((ctx ??= await canvas!.CreateCanvas2DAsync()) != null) {
                 try {
-                    switch(Mode) {
-                        case Modes.AudioSynced:
-                            await RenderWaveform();
-                            break;
-                        case Modes.Full:
-                            await RenderWaveformFull();
-                            break;
-                    }
+                    await RenderWaveformFull();
                 } catch {
                     // Just ignore it - this is usually caused by the beatMarkers collection being modified while rendering
-                    if(Mode == Modes.Full) forceReRender = true;
+                    forceReRender = true;
                 }
             }
         }
@@ -387,144 +664,9 @@
         }
     }
 
-    // The custom markers themselves. Two kinds, and telling them apart is the point:
-    //
-    //   a REFERENCE carries the tempo of the segment before it, so it changes nothing - it is
-    //   there to hold a stretch of already-correct grid still while something later is fixed.
-    //   Drawn as a hollow marker in neutral grey.
-    //
-    //   an ADJUSTED marker starts a segment at a different tempo, which is what a drag produces.
-    //   Drawn filled and tinted: amber where the track runs slow and playback is pushed, blue
-    //   where it runs fast and is held back.
-    //
-    // Both get a full-height line and a wedge top and bottom, so they read as boundaries at a
-    // glance without covering the audio.
-    // A lane for the grid's own furniture. Drawn over the beat lines on purpose: it clips them at
-    // the top, which is what separates "the grid" from "the audio" instead of letting every line
-    // run the whole way up through the flags.
-    private async Task RenderRuler(Canvas2DContext ctx, double cw) {
-        await ctx.SetFillStyleAsync("rgba(14,14,14,0.72)");
-        await ctx.FillRectAsync(0, 0, cw, RulerHeight);
-
-        await ctx.BeginPathAsync();
-        await ctx.SetStrokeStyleAsync("rgba(255,255,255,0.10)");
-        await ctx.MoveToAsync(0, RulerHeight + 0.5);
-        await ctx.LineToAsync(cw, RulerHeight + 0.5);
-        await ctx.StrokeAsync();
-    }
-
-    private async Task RenderAnchors(Canvas2DContext ctx, double cw, double ch, Func<double, double> ToX) {
-        var anchors = Player.File!.BeatGridMarkers;
-        if(anchors.Count == 0) return;
-
-        double nominal = Player.File.BPM;
-
-        for(int i = 0; i < anchors.Count; i++) {
-            double x = ToX(anchors[i].Position);
-            if(x < -10 || x > cw + 10) continue;
-
-            bool isReference = anchors[i].IsReference;
-            (int r, int g, int b) tint = isReference ? (200, 200, 200) : AnchorTint(anchors[i].BPM, nominal);
-
-            // The line, fading out downward instead of a hard bar the full height of the canvas.
-            // An anchor needs to be findable, not to compete with the waveform for the eye - the
-            // old version drew a 2px rule plus a wedge at each end and won that competition every
-            // time. Stepped alpha rather than a real gradient: half a dozen strokes on a handful
-            // of anchors is cheaper than reaching for the gradient API through interop.
-            for(int step = 0; step < FadeSteps; step++) {
-                double y0 = RulerHeight + (ch - RulerHeight) * step / FadeSteps;
-                double y1 = RulerHeight + (ch - RulerHeight) * (step + 1) / FadeSteps;
-                double alpha = 0.5 * (1.0 - (double)step / FadeSteps);
-
-                await ctx.BeginPathAsync();
-                await ctx.SetStrokeStyleAsync(Rgba(tint, alpha));
-                await ctx.MoveToAsync(x, y0);
-                await ctx.LineToAsync(x, y1);
-                await ctx.StrokeAsync();
-            }
-
-            // The flag, in the ruler strip. Hollow for a reference, solid for an adjustment -
-            // readable without relying on colour alone, which matters because the tint is grey
-            // for both a reference and an on-tempo anchor.
-            await ctx.BeginPathAsync();
-            await ctx.MoveToAsync(x - FlagHalfWidth, 1);
-            await ctx.LineToAsync(x + FlagHalfWidth, 1);
-            await ctx.LineToAsync(x + FlagHalfWidth, RulerHeight - 3);
-            await ctx.LineToAsync(x, RulerHeight);
-            await ctx.LineToAsync(x - FlagHalfWidth, RulerHeight - 3);
-            await ctx.ClosePathAsync();
-
-            if(isReference) {
-                await ctx.SetFillStyleAsync(Rgba(tint, 0.15));
-                await ctx.FillAsync();
-                await ctx.SetStrokeStyleAsync(Rgba(tint, 0.95));
-                await ctx.StrokeAsync();
-            } else {
-                await ctx.SetFillStyleAsync(Rgba(tint, 0.95));
-                await ctx.FillAsync();
-            }
-        }
-    }
-
-    // The strip along the top that the flags live in. Everything grid-related that is not a line
-    // through the audio belongs up here, so the waveform itself stays clear.
     // Closest two measure lines may sit in the overview before they are thinned out. Below this
     // they stop reading as a grid and start reading as hatching.
     private const double MinBarSpacing = 24;
-
-    private const double RulerHeight = 11;
-    private const double FlagHalfWidth = 4;
-    private const int FadeSteps = 6;
-
-    private static string Rgba((int R, int G, int B) c, double alpha)
-        => $"rgba({c.R},{c.G},{c.B},{alpha.ToString("0.###", CultureInfo.InvariantCulture)})";
-
-    // The editing overlay: what only makes sense while a drag is possible. The markers themselves
-    // are drawn by RenderAnchors in both modes.
-    private async Task RenderGridEditing(Canvas2DContext ctx, BeatGrid g, double cw, double ch, Func<double, double> ToX) {
-        double nominal = Player.File!.BPM;
-
-        // Where the beats were when this drag started. Every other reference on screen travels
-        // with the grid, so without these it is oddly hard to see how far it has actually moved.
-        if(ghostBeats != null) {
-            await ctx.SetLineDashAsync([2f, 3f]);
-            await ctx.BeginPathAsync();
-            await ctx.SetStrokeStyleAsync("#ff6b3d55");
-            foreach(double seconds in ghostBeats) {
-                double gx = ToX(seconds);
-                if(gx < 0 || gx >= cw) continue;
-                await ctx.MoveToAsync(gx, 0);
-                await ctx.LineToAsync(gx, ch);
-            }
-            await ctx.StrokeAsync();
-            await ctx.SetLineDashAsync(Array.Empty<float>());
-        }
-
-        // The beat under the hand, plus the tempo the drag is producing. The number is the point:
-        // dragging a beat is really setting a tempo, and this is what it is being set to.
-        if(!double.IsNaN(draggedBeat) && draggingAnchor >= 0) {
-            double x = ToX(draggedBeat);
-
-            await ctx.BeginPathAsync();
-            await ctx.SetStrokeStyleAsync("#fff");
-            await ctx.SetLineWidthAsync(2f);
-            await ctx.MoveToAsync(x, 0);
-            await ctx.LineToAsync(x, ch);
-            await ctx.StrokeAsync();
-            await ctx.SetLineWidthAsync(1f);
-
-            double bpm = g.TempoAt(draggedBeat);
-            string label = $"{bpm:0.00}";
-            await ctx.SetFontAsync("11px sans-serif");
-            var metrics = await ctx.MeasureTextAsync(label);
-
-            double lx = Math.Clamp(x + 6, 0, cw - metrics.Width - 8);
-            await ctx.SetFillStyleAsync("#000000cc");
-            await ctx.FillRectAsync(lx, 4, metrics.Width + 8, 16);
-            await ctx.SetFillStyleAsync(Rgba(AnchorTint(bpm, nominal), 1));
-            await ctx.FillTextAsync(label, lx + 4, 16);
-        }
-    }
 
     // Amber slow, blue fast, grey on tempo. Deliberately not a continuous gradient: the eye reads
     // three states far faster than a hue, and what matters while gridding is the SIGN of the error.
@@ -537,6 +679,7 @@
     }
 
     private async Task RenderWaveformFull() {
+        fullSignature = FullSignature();
         if(Player.Peaks.Length == 0) return;
 
         double cw = canvasWidth / canvasRatio;
@@ -696,141 +839,6 @@
         await ctx.EndBatchAsync();
 
         forceReRender = false;
-    }
-
-    private async Task RenderWaveform() {
-        if(Player is null) return;
-
-        double tempoFactor = BpmAwareScale ? Player.ReScaleTempoFader() + 1.0 : 1.0;
-        double wfw = Player.WaveformBarWidth / tempoFactor;
-        double pbh = PlaybackHead / tempoFactor;
-
-        double cw = canvasWidth / canvasRatio;
-        double ch = canvasHeight / canvasRatio;
-        double cw2 = canvasWidth / (canvasRatio * 2);
-        double ch2 = canvasHeight / (canvasRatio * 2);
-
-        await ctx!.BeginBatchAsync();
-        await ctx.SetTransformAsync(canvasRatio, 0, 0, canvasRatio, 0, 0);
-        await ctx.SetLineWidthAsync(1);
-        await ctx.ClearRectAsync(0, 0, cw, ch);
-
-        await ctx.SetFillStyleAsync("#000");
-        await ctx.FillRectAsync(0, 0, cw, ch);
-
-        await ctx.BeginPathAsync();
-        await ctx.SetStrokeStyleAsync("#ccc");
-        await ctx.MoveToAsync(0, ch2);
-        await ctx.LineToAsync(cw, ch2);
-        await ctx.StrokeAsync();
-
-        if(Player.Peaks.Length > 0) {
-            // Render waveform
-            await ctx.SetFillStyleAsync(CssColor);
-            for(int i = (int)Math.Max(0, (pbh - cw2) / wfw - 1); i < Player.Peaks.Length; i++) {
-                double x = i * wfw + cw2 - pbh;
-                if(x >= cw) break;
-                double y = ch2 - Player.Peaks[i] / Player.MaxPeak * ch2;
-                await ctx.FillRectAsync(x, y, wfw - 1, ch - y * 2);
-            }
-
-            // Render the beat grid
-            if(Player.File != null) {
-                BeatGrid g = Player.Grid;
-                double ToX(double seconds) => seconds * Player.SecondsToPosX / tempoFactor + cw2 - pbh;
-
-                // Beat lines run the full height of the canvas, as they always have. An earlier
-                // version inset them outside grid mode to make grid mode feel different; that was
-                // a change nobody asked for and it made the ordinary waveform harder to read.
-                // Grid mode brightens them instead - same geometry, they just look grabbable.
-                //
-                // A downbeat is skipped here only when something below is going to draw it: the bar
-                // line pass, or the deck's single cyan downbeat. Skipping every downbeat outright
-                // is what made turning bar lines off on the decks DELETE every fourth beat line
-                // rather than demote it to an ordinary one.
-                bool barLines = ShowBarLines || ShowGridDetail || GridEditing;
-                bool gridDetail = ShowGridDetail || GridEditing;
-                int trackDownbeat = g.Beats.Count > 0 ? g.DownbeatIndex : -1;
-
-                await ctx.BeginPathAsync();
-                await ctx.SetStrokeStyleAsync(GridEditing ? "#b4b4b4" : "#888");
-                for(int i = 0; i < g.Beats.Count; i++) {
-                    if(g.Beats[i].IsDownbeat && (barLines || i == trackDownbeat)) continue;
-                    double x = ToX(g.Beats[i].Seconds);
-                    if(x < 0 || x >= cw) continue;
-                    await ctx.MoveToAsync(x, 0);
-                    await ctx.LineToAsync(x, ch);
-                }
-                await ctx.StrokeAsync();
-
-                // Downbeats: the first beat of every bar, at BeatGrid.BeatsPerBar (4). Gridding
-                // wants all of them; a deck wants the one line it has always had, so unless bar
-                // lines are asked for only the track's own downbeat is drawn.
-                await ctx.BeginPathAsync();
-                await ctx.SetStrokeStyleAsync("#2ef");
-                if(barLines) {
-                    foreach(var beat in g.Beats) {
-                        if(!beat.IsDownbeat) continue;
-                        double x = ToX(beat.Seconds);
-                        if(x < 0 || x >= cw) continue;
-                        await ctx.MoveToAsync(x, 0);
-                        await ctx.LineToAsync(x, ch);
-                    }
-                } else if(g.Beats.Count > 0) {
-                    double x = ToX(g.Beats[g.DownbeatIndex].Seconds);
-                    if(x >= 0 && x < cw) {
-                        await ctx.MoveToAsync(x, 0);
-                        await ctx.LineToAsync(x, ch);
-                    }
-                }
-                await ctx.StrokeAsync();
-
-                // Custom markers are drawn whether or not editing is on: they say "this track's
-                // grid has been changed, and here is where", which is exactly what you want to
-                // know before deciding to edit it. Only the ghosts and the drag readout are
-                // edit-mode furniture.
-                if(gridDetail) {
-                    await RenderRuler(ctx, cw);
-                    await RenderAnchors(ctx, cw, ch, ToX);
-                }
-                if(GridEditing) await RenderGridEditing(ctx, g, cw, ch, ToX);
-            }
-
-            // Render loop
-            if(Player.Loop.Enabled) {
-                double x1 = Player.Loop.Start * Player.SecondsToPosX / tempoFactor + cw2 - pbh;
-                double x2 = Player.Loop.End * Player.SecondsToPosX / tempoFactor + cw2 - pbh;
-
-                if(x1 >= 0 || x1 <= cw || x2 >= 0 || x2 <= cw) { // Render the loop if it's partially visible
-                    await ctx.SetFillStyleAsync(CssColor + "55");
-                    await ctx.FillRectAsync(x1, 0, x2 - x1, ch);
-                }
-            }
-
-            // Render Cue Points
-            const int heightHack = 12;
-            await ctx.SetStrokeStyleAsync("#f92");
-            foreach(CuePoint cp in Player.File?.CuePoints ?? []) {
-                double p = 2; // Padding
-                double x = cp.Position * Player.SecondsToPosX / tempoFactor + cw2 - pbh + 0.5; // FIXME: Again with +0.5 ??? Why?
-
-                var textMetrics = await ctx.MeasureTextAsync(cp.Name);
-                if(x >= -textMetrics.Width && x < cw) {
-                    await ctx.BeginPathAsync();
-
-                    await ctx.SetFillStyleAsync("#f92");
-                    await ctx.FillRectAsync(x, p, textMetrics.Width + 4 * p, heightHack + p);
-                    await ctx.SetFillStyleAsync("#000");
-                    await ctx.FillTextAsync(cp.Name, x + p, 10 + p);
-
-                    await ctx.MoveToAsync(x, 0);
-                    await ctx.LineToAsync(x, ch);
-                    await ctx.StrokeAsync();
-                }
-            }
-        }
-
-        await ctx.EndBatchAsync();
     }
 
     private void Zoom(int factor) {

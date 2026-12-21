@@ -45,12 +45,17 @@
                     // Display only. These waveforms are platters like the main one - dragging them
                     // scratches through the engine (see Waveform.HandleMouseEvent), so pushing a
                     // position back into the player here would fight that gesture.
+                    //
+                    // The deck's own reading, timestamp included, rather than a fresh look at its
+                    // waveform: this timer is not in step with the deck's, and sampling one from
+                    // the other used to show the same position twice or skip one. With the
+                    // timestamp the browser places it exactly, whenever it arrives.
                     if(waveform1 != null && player1 != null) {
-                        waveform1.PlaybackHead = player1.PlaybackHead;
+                        waveform1.SetMotion(player1.HeadPosition, player1.HeadRate, player1.HeadStampMs);
                         await waveform1.Refresh();
                     }
                     if(waveform2 != null && player2 != null) {
-                        waveform2.PlaybackHead = player2.PlaybackHead;
+                        waveform2.SetMotion(player2.HeadPosition, player2.HeadRate, player2.HeadStampMs);
                         await waveform2.Refresh();
                     }
                 }

@@ -38,8 +38,9 @@
 
         // The action sits in the ruler strip the flags live in, not over the audio, and only on
         // hover: one of these per visible beat, permanently drawn, would bury the waveform under a
-        // row of icons. Height matches Waveform.RulerHeight - the canvas is drawn in CSS pixels
-        // (SetTransformAsync applies the device ratio), so the two line up without conversion.
+        // row of icons. Height matches RULER_HEIGHT in Waveform.razor.js - the canvas is drawn in
+        // CSS pixels (its transform applies the device ratio), so the two line up without
+        // conversion.
         .beat-action {
             position: absolute;
             top: 0;
