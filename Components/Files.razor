@@ -1,4 +1,4 @@
-﻿@using System.Text
+@using System.Text
 @using Diyokee.Data
 @using Diyokee.MediaProviders
 @using Microsoft.EntityFrameworkCore
@@ -169,7 +169,7 @@
             isSearching = true;
             searchButtonIcon = "arrow-rotate-right";
             Provider?.Search(RelativePath, searchText, true).ForEach(file => {
-                string fullFileName = Path.Combine(Provider.RootPath, RelativePath, file);
+                string fullFileName = Provider.FileName(RelativePath, file);
                 files.Add(new DFile {
                     Artist = "...",
                     Filename = fullFileName
@@ -177,7 +177,7 @@
             });
         } else {
             Provider?.Files(RelativePath).ForEach(file => {
-                string fullFileName = Path.Combine(Provider.RootPath, RelativePath, file);
+                string fullFileName = Provider.FileName(RelativePath, file);
                 files.Add(new DFile {
                     Artist = "...",
                     Filename = fullFileName

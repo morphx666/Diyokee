@@ -79,10 +79,7 @@
 
                         @foreach (var provider in settings.MediaProviders)
                         {
-                            <MediaProvider @key="provider"
-                                           Provider="provider"
-                                           NameConflict="@(settings.MediaProviders.Count(p => p.Name == provider.Name) > 1)"
-                                           OnDeleteProvider="@(() => DeleteProvider(provider))" />
+                            <MediaProvider @key="provider" Provider="provider" OnDeleteProvider="@(() => DeleteProvider(provider))" />
                         }
 
                         <div class="add-providers">
@@ -554,8 +551,8 @@
         });
     }
 
-    // Provider names are keys (the remembered folder and the dropbox:// scheme are looked up by
-    // them), so a new provider never takes one that is already in use: "Music", "Music 2", ...
+    // Names are only labels - everything is keyed on Settings.MediaProvider.Id - but two browser
+    // tabs with the same label could not be told apart, so a new one is numbered: "Music 2", ...
     private string UniqueProviderName(string baseName)
     {
         string name = baseName;

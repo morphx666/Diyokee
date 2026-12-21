@@ -11,10 +11,7 @@
             <span>@(IsDropbox ? "Dropbox" : "Local")</span>
         </span>
 
-        <input class="provider-name @(NameConflict ? "invalid" : "")"
-               @bind="Provider.Name"
-               title="@(NameConflict ? "Another provider already has this name" : null)"
-               placeholder="Name" />
+        <input class="provider-name" @bind="Provider.Name" placeholder="Name" />
 
         <div class="provider-location">
             @if(IsDropbox) {
@@ -77,12 +74,6 @@
     [Parameter]
     public EventCallback OnDeleteProvider { get; set; } = default!;
 
-    // Set by the list when another provider has the same name. Names are keys - the browser's
-    // remembered folder and the dropbox:// scheme are both looked up by them - so two of the same
-    // name would quietly share state.
-    [Parameter]
-    public bool NameConflict { get; set; }
-
     private FolderBrowser folderBrowser = null!;
     private DropboxFolderBrowser dropboxBrowser = null!;
 
@@ -91,7 +82,9 @@
     private string statusMessage = "";
 
     private bool IsDropbox => Provider.Type == "dropbox";
-    private bool IsConnected => !string.IsNullOrEmpty(Provider.RefreshToken);
+    // Both, because a provider connected before account IDs were stored has a token but no
+    // account to key its files on. Showing it as not connected is what gets it fixed.
+    private bool IsConnected => !string.IsNullOrEmpty(Provider.RefreshToken) && !string.IsNullOrEmpty(Provider.AccountId);
 
     private string ResolvedLocation => string.IsNullOrEmpty(Provider.RootDirectory)
         ? MediaProviderLocal.DefaultDirectory
@@ -126,14 +119,15 @@
             return;
         }
 
-        string url = DropboxOAuth.BeginAuth(Provider.Name);
+        string url = DropboxOAuth.BeginAuth(Provider.Id);
         awaitingCode = true;
         statusMessage = "Approve access in the browser tab that just opened, then paste the code here.";
         await JS.InvokeVoidAsync("open", url, "_blank");
     }
 
     // Exchanges the pasted code for a refresh token and stores it (encrypted) on the
-    // provider's clone, which is persisted when the user clicks Save.
+    // provider's clone, with the account it belongs to; both are persisted when the
+    // user clicks Save.
     private async Task Finish() {
         if(string.IsNullOrWhiteSpace(authCode)) {
             statusMessage = "Paste the code from Dropbox first.";
@@ -141,8 +135,9 @@
         }
 
         try {
-            string refreshToken = await DropboxOAuth.CompleteAuth(Provider.Name, authCode);
+            (string refreshToken, string accountId) = await DropboxOAuth.CompleteAuth(Provider.Id, authCode);
             Provider.RefreshToken = Secrets.Protect(refreshToken);
+            Provider.AccountId = accountId;
             awaitingCode = false;
             authCode = "";
             statusMessage = "Connected. Click Save to keep this connection.";
@@ -151,12 +146,15 @@
         }
     }
 
-    // Clears the stored credentials and drops any cached connection so the provider
-    // returns to the unauthenticated state. Persisted when the user clicks Save.
+    // Clears the stored credentials so the provider returns to the unauthenticated
+    // state. Only this dialog's copy of the settings changes: the live connection is
+    // dropped on Save, when the providers are rebuilt (DropboxConnection.Retain), and
+    // not at all if another provider still uses the same account. Cached tracks are
+    // kept, and are found again by connecting the same account.
     private void Revoke() {
         Provider.RefreshToken = "";
+        Provider.AccountId = "";
         Provider.RootDirectory = "";
-        DropboxConnection.Remove(Provider.Name);
         awaitingCode = false;
         authCode = "";
         statusMessage = "Disconnected. Click Save to apply.";

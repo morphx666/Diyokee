@@ -82,7 +82,7 @@
                                 @onclick="() => {
                                 selectedMediaProvider = provider;
                                 // FIXME: Hopefully we can find an easier way to do this...
-                                selectedMediaProvider.InitialPath = Program.Settings.MediaProviders.Where(mp => mp.Name == provider.Name).First().InitialPath;
+                                selectedMediaProvider.InitialPath = Program.Settings.MediaProviders.First(mp => mp.Id == provider.Id).InitialPath;
                                 SelectedFolderChanged(string.Empty);
                                 shouldRender = true;
                             }">
@@ -170,7 +170,7 @@
         if(selectedMediaProvider == null) return;
 
         Program.Settings.MediaProviders.ForEach(mp => {
-            if(mp.Name == selectedMediaProvider.Name) {
+            if(mp.Id == selectedMediaProvider.Id) {
                 mp.InitialPath = selectedMediaProvider.RootPath == folder ? "" : folder;
             }
         });
@@ -290,9 +290,12 @@
     private void SetMediaProviders() {
         this.mediaProviders.Clear();
 
+        HashSet<string> dropboxAccounts = [];
+
         foreach(Diyokee.Settings.MediaProvider mp in Program.Settings.MediaProviders) {
             if(mp.Type == "local") {
-                MediaProviderLocal nmp = new(mp.Name,
+                MediaProviderLocal nmp = new(mp.Id,
+                                            mp.Name,
                                             string.IsNullOrEmpty(mp.RootDirectory)
                                                 ? MediaProviderLocal.DefaultDirectory
                                                 : mp.RootDirectory,
@@ -300,15 +303,18 @@
                 this.mediaProviders.Add(nmp);
             } else if(mp.Type == "dropbox") {
                 string refreshToken = Diyokee.Secrets.Unprotect(mp.RefreshToken);
-                if(string.IsNullOrEmpty(DropboxOAuth.AppKey) || string.IsNullOrEmpty(refreshToken)) continue;
-                DropboxConnection conn = DropboxConnection.GetOrCreate(mp.Name, refreshToken, mp.RootDirectory);
-                MediaProviderDropbox nmp = new(mp.Name, conn, mp.InitialPath);
+                if(string.IsNullOrEmpty(DropboxOAuth.AppKey) || string.IsNullOrEmpty(refreshToken) || string.IsNullOrEmpty(mp.AccountId)) continue;
+                DropboxConnection conn = DropboxConnection.GetOrCreate(mp.AccountId, refreshToken);
+                dropboxAccounts.Add(mp.AccountId);
+                MediaProviderDropbox nmp = new(mp.Id, mp.Name, conn, mp.RootDirectory, mp.InitialPath);
                 this.mediaProviders.Add(nmp);
             }
         }
 
+        DropboxConnection.Retain(dropboxAccounts);
+
         if(this.mediaProviders.Count == 0) {
-            MediaProviderLocal nmp = new("default", MediaProviderLocal.DefaultDirectory);
+            MediaProviderLocal nmp = new("default", "default", MediaProviderLocal.DefaultDirectory);
             //throw new Exception("No valid media providers found");
         } else {
             selectedMediaProvider = this.mediaProviders[0];

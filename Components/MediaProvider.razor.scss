@@ -76,8 +76,8 @@ input.provider-name {
     }
 }
 
-// A missing folder or a name another provider already uses. An underline rather than an outline,
-// which ModalDialog's input rule turns off.
+// A folder that does not exist. An underline rather than an outline, which ModalDialog's input
+// rule turns off.
 input.invalid {
     box-shadow: inset 0 -2px 0 var(--secondary-light);
 }
