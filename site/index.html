@@ -106,10 +106,11 @@ p{margin:0}
 .duo{display:grid;gap:clamp(36px,5vw,56px);margin-top:clamp(56px,7vw,96px)}
 @media(min-width:900px){.duo{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
 .duo article{display:grid;gap:14px}
-.duo .figure{margin-bottom:10px}
+.duo .figure{margin-bottom:10px;aspect-ratio:1024/642}
+.duo .figure img{width:100%;height:100%;object-fit:cover;object-position:top}
+.duo .figure.fit{background:#444}
+.duo .figure.fit img{object-fit:contain;object-position:center}
 .duo p{color:var(--mute)}
-.duo .figure.crop{aspect-ratio:1024/642}
-.duo .figure.crop img{width:100%;height:100%;object-fit:cover;object-position:top}
 
 /* how it works */
 .flow{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:clamp(32px,4vw,48px)}
@@ -199,7 +200,7 @@ footer a:hover{color:var(--ink)}
       <div class="tags"><span>MIT licensed</span><span>Windows, Linux, macOS</span><span>Work in progress</span></div>
     </div>
     <div class="shot">
-      <img src="img/console.webp" width="1920" height="873" alt="The Diyokee console: deck A with a mauve waveform and deck B with a teal waveform, each with play, cue, loop and jump controls, EQ knobs and a VU meter, above a track library showing artist, title, genre, BPM, key and gain.">
+      <img src="img/console.webp" width="1920" height="960" alt="The Diyokee console: deck A with a mauve waveform and deck B with a teal waveform, each with play, cue, loop and jump controls, EQ knobs and a VU meter, above a track library showing artist, title, genre, BPM, key and gain.">
     </div>
   </div>
 </section>
@@ -282,22 +283,22 @@ footer a:hover{color:var(--ink)}
 
     <div class="duo">
       <article>
-        <div class="figure crop"><img src="img/cues.png" width="611" height="418" style="object-position:50% 70%" alt="A deck showing a named cue point called Beat Drop on the waveform, with a cue list holding Beat Drop and Buildup and their times."></div>
+        <div class="figure fit"><img src="img/cues.png" width="611" height="418" alt="A deck showing a named cue point called Beat Drop on the waveform, with a cue list holding Beat Drop and Buildup and their times."></div>
         <h3>Named cue points</h3>
         <p>Mark the drop, the breakdown and the vocal, name them, and jump straight to any of them. The Cue tab sits beside Loop and Jump, one click away.</p>
       </article>
       <article>
-        <div class="figure crop"><img src="img/scratch-settings.webp" width="1024" height="642" alt="Playback settings: behaviour options, waveform measure lines, and scratching options for what happens on touch and on release, spin-up time, follow time and mouse sensitivity."></div>
+        <div class="figure"><img src="img/scratch-settings.webp" width="1024" height="642" alt="Playback settings: behaviour options, waveform measure lines, and scratching options for what happens on touch and on release, spin-up time, follow time and mouse sensitivity."></div>
         <h3>Scratching that feels like yours</h3>
         <p>Choose what a touch does — the hand takes over, like vinyl — what a release does, such as spinning back up to speed, and how tightly playback follows your hand.</p>
       </article>
       <article>
-        <div class="figure crop"><img src="img/routing.webp" width="1024" height="642" alt="The Output Routing matrix: every sound card's speakers as columns, with Master and Monitor rows of checkboxes."></div>
+        <div class="figure"><img src="img/routing.webp" width="1024" height="642" alt="The Output Routing matrix: every sound card's speakers as columns, with Master and Monitor rows of checkboxes."></div>
         <h3>Route every output</h3>
         <p>Each sound card and each of its speakers is a column; tick where the master and the headphone monitor go. You hear the change before you save it.</p>
       </article>
       <article>
-        <div class="figure crop"><img src="img/midi.png" width="1024" height="946" alt="The MIDI settings: a Pioneer DJ controller selected, and lists of mappable actions for General, Player A and Player B such as play, cue, EQ, loop and jog wheel."></div>
+        <div class="figure"><img src="img/midi.png" width="1024" height="946" alt="The MIDI settings: a Pioneer DJ controller selected, and lists of mappable actions for General, Player A and Player B such as play, cue, EQ, loop and jog wheel."></div>
         <h3>Controller profiles</h3>
         <p>Pick the device, then build a profile for it: general actions plus a full set for each deck. Profiles are plain JSON files you can keep and share.</p>
       </article>
