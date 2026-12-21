@@ -95,8 +95,12 @@
         window.onresize = () => {
             clearTimeout(notifyHandler);
             notifyHandler = setTimeout(() => {
+                // A listener whose component has gone (its reference disposed) rejects: drop it,
+                // or every component ever created would keep being called on every resize.
                 dotNetListeners.forEach(dotNetObjReference => {
-                    dotNetObjReference.invokeMethodAsync("OnResize");
+                    dotNetObjReference.invokeMethodAsync("OnResize").catch(() => {
+                        dotNetListeners = dotNetListeners.filter(l => l !== dotNetObjReference);
+                    });
                 });
             }, 500);
         };

@@ -2,6 +2,7 @@
 @using Blazor.Extensions.Canvas
 @using Blazor.Extensions.Canvas.Canvas2D
 @inject IJSRuntime JS
+@implements IDisposable
 
 <div class="vumeter-container">
     <BECanvas Width="@canvasWidth" Height="@canvasHeight" @ref="canvas" />
@@ -9,7 +10,14 @@
 
 
 @code {
+    // Where the colours and the VU mode come from. The decks leave it unset and follow the live
+    // settings; the settings dialog's preview passes its own unsaved copy, so a colour shows on the
+    // preview meter as it is picked and never on the decks until Save.
+    [Parameter] public Diyokee.Settings? Source { get; set; }
+    private Diyokee.Settings S => Source ?? Program.Settings;
+
     private BECanvas? canvas;
+    private DotNetObjectReference<VuMeter>? selfReference;
     private Canvas2DContext? ctx;
 
     private long canvasWidth = 0;
@@ -27,7 +35,7 @@
         // than at render time for a second reason: MonitorBeats calls this every millisecond, and
         // resolving it first means a source level that is not being displayed - a loud track
         // behind a closed fader - cannot get past the guard below and force a redraw at 1 kHz.
-        if(Program.Settings.Playback.VuMode != VuModes.Both) real = monitor;
+        if(S.Playback.VuMode != VuModes.Both) real = monitor;
 
         if(levelReal == real && levelMonitor == monitor && beat == this.beat) return;
         levelReal = real;
@@ -51,8 +59,12 @@
             await OnResize();
             if(canvasWidth == 0 || canvasHeight == 0) return;
 
-            var dotNetReference = DotNetObjectReference.Create(this);
-            await JS.InvokeVoidAsync("Diyokee.monitorResize", dotNetReference);
+            // Once only. A meter in a hidden settings panel measures 0 again after a resize, which
+            // brings it back through here, and a second registration would double every call.
+            if(selfReference == null) {
+                selfReference = DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("Diyokee.monitorResize", selfReference);
+            }
         }
 
         RenderVuMeter();
@@ -79,41 +91,45 @@
 
             if(y < levelMonitor2y) {
                 if(y < levelReal2y) {
-                    await ctx.SetFillStyleAsync(Program.Settings.UIElements["vu-color-off"]);
+                    await ctx.SetFillStyleAsync(S.UIElements["vu-color-off"]);
                 } else {
                     if(y < ch2 * 0.3) {
-                        await ctx.SetFillStyleAsync(Program.Settings.UIElements["vu-color-hi-alt"]);
+                        await ctx.SetFillStyleAsync(S.UIElements["vu-color-hi-alt"]);
                     } else if(y < ch2) {
-                        await ctx.SetFillStyleAsync(Program.Settings.UIElements["vu-color-mid-alt"]);
+                        await ctx.SetFillStyleAsync(S.UIElements["vu-color-mid-alt"]);
                     } else {
-                        await ctx.SetFillStyleAsync(Program.Settings.UIElements["vu-color-low-alt"]);
+                        await ctx.SetFillStyleAsync(S.UIElements["vu-color-low-alt"]);
                     }
                 }
             } else if(y < ch2 * 0.3) {
-                await ctx.SetFillStyleAsync(Program.Settings.UIElements["vu-color-hi"]);
+                await ctx.SetFillStyleAsync(S.UIElements["vu-color-hi"]);
             } else if(y < ch2) {
-                await ctx.SetFillStyleAsync(Program.Settings.UIElements["vu-color-mid"]);
+                await ctx.SetFillStyleAsync(S.UIElements["vu-color-mid"]);
             } else {
-                await ctx.SetFillStyleAsync(Program.Settings.UIElements["vu-color-low"]);
+                await ctx.SetFillStyleAsync(S.UIElements["vu-color-low"]);
             }
 
             await ctx.FillRectAsync(0, y, cw, vuSize - 1);
         }
 
-        await ctx.SetStrokeStyleAsync(Program.Settings.UIElements["vu-beat-border-color"]);
+        await ctx.SetStrokeStyleAsync(S.UIElements["vu-beat-border-color"]);
 
         await ctx.BeginPathAsync();
-        await ctx.SetFillStyleAsync(beat == 1 ? Program.Settings.UIElements["vu-beat1-color"] : Program.Settings.UIElements["vu-color-off"]);
+        await ctx.SetFillStyleAsync(beat == 1 ? S.UIElements["vu-beat1-color"] : S.UIElements["vu-color-off"]);
         await ctx.ArcAsync(4, ch - 3, 3, 0, 2 * Math.PI);
         await ctx.FillAsync();
         await ctx.StrokeAsync();
 
         await ctx.BeginPathAsync();
-        await ctx.SetFillStyleAsync(beat == 2 ? Program.Settings.UIElements["vu-beat2-color"] : Program.Settings.UIElements["vu-color-off"]);
+        await ctx.SetFillStyleAsync(beat == 2 ? S.UIElements["vu-beat2-color"] : S.UIElements["vu-color-off"]);
         await ctx.ArcAsync(cw - 4, ch - 3, 3, 0, 2 * Math.PI);
         await ctx.FillAsync();
         await ctx.StrokeAsync();
 
         await ctx.EndBatchAsync();
     }
+
+    // The settings dialog creates a meter each time it opens. Disposing the reference is what lets
+    // the resize listener in App.razor drop it, rather than calling a dead meter on every resize.
+    public void Dispose() => selfReference?.Dispose();
 }

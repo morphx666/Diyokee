@@ -3,6 +3,7 @@
 @using System.Globalization
 @using Un4seen.Bass
 @inject IDbContextFactory<CacheDbContext> CacheDbContextFactory;
+@implements IDisposable
 
 <ModalDialog Title="Settings" Buttons="dlgButtons" @ref="dialog" Movable=true>
 
@@ -216,66 +217,110 @@
             </div>
 
             @* ---------------------------------------------------------------- Players *@
-            <div class="panel @(section == Sections.Players ? "active" : "")">
-                @foreach (var playerObj in settings.Playback.Players.Select((player, index) => new { player, index }))
-                {
+            @* Controls on the left, a live preview on the right: a miniature of each deck drawn from
+               the dialog's own copy of the settings, so every change shows here before Save and
+               none reaches the real decks until then. The meters are the real VuMeter, not an
+               imitation, fed a simulated signal by RunPreview. *@
+            <div class="panel players-panel @(section == Sections.Players ? "active" : "")">
+                <div class="players-controls">
                     <div class="group">
-                        <div class="group-title">Player @(playerObj.index + 1)</div>
+                        <div class="group-title">Decks</div>
 
-                        <div class="field">
-                            <label for="@($"player{playerObj.index}-name")">Name</label>
-                            <InputText id="@($"player{playerObj.index}-name")" @bind-value="playerObj.player.Name" />
-                        </div>
-                        <div class="field">
-                            <label for="@($"player{playerObj.index}-color")">Color</label>
-                            <InputText class="as-number" id="@($"player{playerObj.index}-color")" @bind-value="playerObj.player.Color" />
-                            <input type="color" class="color" id="@($"player{playerObj.index}-color-picker")" @bind-value="playerObj.player.Color" />
-                        </div>
-                        <div class="field">
-                            <label for="@($"player{playerObj.index}-reverse-controls")">Reverse Controls Order</label>
-                            <InputCheckbox id="@($"player{playerObj.index}-reverse-controls")" @bind-value="playerObj.player.ReverseControls" />
-                        </div>
-                    </div>
-                }
+                        <div class="decks-grid">
+                            <span></span>
+                            <span class="column-title">Name</span>
+                            <span class="column-title">Color</span>
+                            <span class="column-title">Reverse Controls</span>
 
-                <div class="group">
-                    <div class="group-title">Track Names</div>
-
-                    <div class="field">
-                        <label for="privacy-mode">Privacy Mode</label>
-                        <div class="select-container">
-                            <InputSelect id="privacy-mode" @bind-value="settings.Playback.PrivacyMode">
-                                <option value="@PrivacyModes.Off">Off</option>
-                                <option value="@PrivacyModes.Brackets">Blur text in () and []</option>
-                                <option value="@PrivacyModes.Full">Blur the whole track name</option>
-                            </InputSelect>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="group">
-                    <div class="group-title">VU Meters</div>
-
-                    <div class="field">
-                        <label for="vu-mode">Show</label>
-                        <div class="select-container">
-                            <InputSelect id="vu-mode" @bind-value="settings.Playback.VuMode">
-                                <option value="@VuModes.Played">Playing level only</option>
-                                <option value="@VuModes.Both">Playing level and the track's own</option>
-                            </InputSelect>
+                            @foreach (var (player, index) in settings.Playback.Players.Select((p, i) => (p, i)))
+                            {
+                                <label for="@($"player{index}-name")">Player @(index + 1)</label>
+                                <input id="@($"player{index}-name")" @bind="player.Name" @bind:event="oninput" />
+                                <input type="color" class="color" id="@($"player{index}-color")"
+                                       value="@PickerColor(player.Color)" @oninput="e => player.Color = (string)e.Value!" />
+                                <InputCheckbox id="@($"player{index}-reverse-controls")" @bind-value="player.ReverseControls" />
+                            }
                         </div>
                     </div>
 
-                    <div class="vu-colors">
-                        @foreach (var vuColor in settings.UIElements.Where(e => e.Key.StartsWith("vu-") && !e.Key.Contains("-alt")))
+                    <div class="group">
+                        <div class="group-title">Track Names</div>
+
+                        <div class="field">
+                            <label for="privacy-mode">Privacy Mode</label>
+                            <div class="select-container">
+                                <InputSelect id="privacy-mode" @bind-value="settings.Playback.PrivacyMode">
+                                    <option value="@PrivacyModes.Off">Off</option>
+                                    <option value="@PrivacyModes.Brackets">Blur text in () and []</option>
+                                    <option value="@PrivacyModes.Full">Blur the whole track name</option>
+                                </InputSelect>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="group">
+                        <div class="group-title">VU Meters</div>
+
+                        <div class="field">
+                            <label for="vu-mode">Show</label>
+                            <div class="select-container">
+                                <InputSelect id="vu-mode" @bind-value="settings.Playback.VuMode">
+                                    <option value="@VuModes.Played">Playing level only</option>
+                                    <option value="@VuModes.Both">Playing level and the track's own</option>
+                                </InputSelect>
+                            </div>
+                        </div>
+
+                        @foreach (var (title, swatches) in VuSwatchRows)
                         {
                             <div class="field">
-                                <label for=@vuColor.Key>@(textInfo.ToTitleCase(vuColor.Key.Replace("vu-", "").Replace("color", "").Replace("-", " ")))</label>
-                                <input type="color" class="color" id=@vuColor.Key @bind=@settings.UIElements[vuColor.Key] />
+                                <label>@title</label>
+                                <div class="swatches">
+                                    @foreach (var (key, name) in swatches)
+                                    {
+                                        <div class="swatch">
+                                            <input type="color" class="color" id="@key"
+                                                   value="@PickerColor(settings.UIElements[key])" @oninput="e => SetVuColor(key, (string)e.Value!)" />
+                                            <label for="@key">@name</label>
+                                        </div>
+                                    }
+                                </div>
                             </div>
                         }
                     </div>
                 </div>
+
+                <aside class="group players-preview">
+                    <div class="group-title">Preview</div>
+
+                    <div class="preview-decks">
+                        @foreach (var (player, index) in settings.Playback.Players.Select((p, i) => (p, i)))
+                        {
+                            var sample = PreviewTracks[index % PreviewTracks.Length];
+                            <div class="deck-preview">
+                                <div class="deck-header">
+                                    <div class="file-info">
+                                        <span class="ellipsis"><PrivateText Text="@sample.Title" Mode="settings.Playback.PrivacyMode" /></span>
+                                        <span class="ellipsis"><PrivateText Text="@sample.Artist" Mode="settings.Playback.PrivacyMode" /></span>
+                                    </div>
+                                    <div class="deck-name" style="background-color: @player.Color">@player.Name</div>
+                                </div>
+
+                                <div class="deck-body @(player.ReverseControls ? "reverse" : "")">
+                                    <div class="deck-wave" style="color: @player.Color">
+                                        @foreach (double peak in PreviewPeaks[index % PreviewPeaks.Length])
+                                        {
+                                            <span style="height: @(peak.ToString("0.#", CultureInfo.InvariantCulture))%"></span>
+                                        }
+                                    </div>
+                                    <VuMeter Source="settings" @ref="previewMeters[index]" />
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="note">Simulated signal</div>
+                </aside>
             </div>
 
             @* ---------------------------------------------------------------- MIDI *@
@@ -337,7 +382,88 @@
 
     private static readonly int[] TempoRanges = new int[] { 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 25, 35, 50, 100 };
 
-    TextInfo textInfo = CultureInfo.CurrentCulture.TextInfo;
+    // ---------------------------------------------------------------- Players panel
+
+    // The VU colours, one row each, in the order the meter reads: the level from the bottom up,
+    // then the two beat dots and the outline drawn round them.
+    private static readonly (string Title, (string Key, string Name)[] Swatches)[] VuSwatchRows = [
+        ("Level", [("vu-color-low", "Low"), ("vu-color-mid", "Mid"), ("vu-color-hi", "High"), ("vu-color-off", "Unlit")]),
+        ("Beat Dots", [("vu-beat1-color", "Beat 1"), ("vu-beat2-color", "Beat 2"), ("vu-beat-border-color", "Outline")]),
+    ];
+
+    // Made-up names with a () and a [] each, so both privacy modes have something to show.
+    private static readonly (string Title, string Artist)[] PreviewTracks = [
+        ("Night Drive (Extended Mix)", "Sample Artist [Label]"),
+        ("Afterglow (Club Edit)", "Another Artist [Label]"),
+    ];
+
+    // Two clean beats per strip, as percentages of the height: a kick that decays away and a small
+    // hat on the off-beat. The second deck starts half a beat in, the same offset its meter runs at.
+    private const int PreviewBarsPerBeat = 13;
+    private static readonly double[][] PreviewPeaks = [MakePeaks(0), MakePeaks(PreviewBarsPerBeat / 2)];
+
+    private static double[] MakePeaks(int offset) {
+        return [.. Enumerable.Range(offset, 2 * PreviewBarsPerBeat).Select(i => {
+            int j = i % PreviewBarsPerBeat;
+            double kick = 82 * Math.Exp(-j / 2.2);
+            double hat = 24 * Math.Exp(-Math.Pow(j - PreviewBarsPerBeat / 2.0, 2) / 0.8);
+            return 10 + kick + hat;
+        })];
+    }
+
+    private readonly VuMeter?[] previewMeters = new VuMeter?[2];
+    private readonly CancellationTokenSource previewCancel = new();
+
+    // A colour input only accepts #rrggbb; given anything else it shows black. The defaults are
+    // short forms (#444, #0c0), so without this every default VU colour looked black in its picker.
+    private static string PickerColor(string color) {
+        if(color.Length is 4 or 5 && color[0] == '#') return $"#{color[1]}{color[1]}{color[2]}{color[2]}{color[3]}{color[3]}";
+        if(color.Length == 9 && color[0] == '#') return color[..7];
+        return color;
+    }
+
+    // The dimmed band a meter draws in "Both" mode uses the -alt colours, which are the level
+    // colours plus alpha. Derived as each colour is picked, not only on Save, so the preview's band
+    // changes with it instead of staying the old colour.
+    private void SetVuColor(string key, string color) {
+        settings.UIElements[key] = color;
+        if(key.StartsWith("vu-color-") && key != "vu-color-off") {
+            settings.UIElements[key + "-alt"] = color + (color.Length > 4 ? "88" : "8");
+        }
+    }
+
+    // Drives the preview meters at the rate the decks update theirs (~30 ms), only while the
+    // Players panel is showing. A beat at 100 BPM, the first of each bar loud enough to reach the
+    // top colour, each decaying to a floor - enough to light every colour the meter has. Each
+    // deck's fader is set lower than full, so "Both" mode has a band to show, and the second deck
+    // runs half a beat behind so the two do not pulse in lockstep.
+    private async Task RunPreview(CancellationToken cancel) {
+        const double beatSeconds = 60.0 / 100;
+        double[] faders = [0.9, 0.75];
+
+        using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(30));
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        try {
+            while(await timer.WaitForNextTickAsync(cancel)) {
+                if(section != Sections.Players) continue;
+
+                for(int i = 0; i < previewMeters.Length; i++) {
+                    double beats = clock.Elapsed.TotalSeconds / beatSeconds + i * 0.5;
+                    int beat = (int)beats;
+                    double peak = beat % 4 == 0 ? 0.97 : 0.8;
+                    double level = 0.3 + (peak - 0.3) * Math.Exp(-(beats - beat) * beatSeconds / 0.22);
+
+                    previewMeters[i]?.SetLevel(level, level * faders[i % faders.Length], beat % 2 + 1);
+                }
+            }
+        } catch(OperationCanceledException) {
+        }
+    }
+
+    public void Dispose() {
+        previewCancel.Cancel();
+        previewCancel.Dispose();
+    }
 
     public void Close()
     {
@@ -353,9 +479,9 @@
             File.Delete(MidiControllerProfile.GetProfilePath(mp.Name));
         }
 
-        foreach (var vuColor in settings.UIElements.Where(e => e.Key.StartsWith("vu-color-") && !e.Key.Contains("-alt") && !e.Key.Contains("-off")))
+        foreach (var vuColor in settings.UIElements.Where(e => e.Key.StartsWith("vu-color-") && !e.Key.Contains("-alt")).ToList())
         {
-            settings.UIElements[vuColor.Key + "-alt"] = vuColor.Value + (vuColor.Value.Length > 4 ? "88" : "8"); // Add alpha to create the alternate color for peak levels
+            SetVuColor(vuColor.Key, vuColor.Value);
         }
 
         Program.Settings = settings;
@@ -448,6 +574,7 @@
         {
             dialog.Open();
             InvokeAsync(StateHasChanged);
+            _ = RunPreview(previewCancel.Token);
         }
         base.OnAfterRender(firstRender);
     }
