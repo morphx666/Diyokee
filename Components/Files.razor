@@ -448,20 +448,27 @@
         }
     }
 
-    private async Task OpenTrackProperties() {
-        await Task.Run(async () => {
-            showTrackProperties = true;
-
-            while(trackProperties == null) {
-                await Task.Delay(250);
-            }
-            await TrackSettingsDialogOpened.InvokeAsync();
-        });
+    // Set on the renderer's thread, so the render Blazor does after this handler sees it. This used
+    // to happen inside Task.Run, which raced that render: on a cold thread pool the render won, drew
+    // no dialog, and nothing rendered again until some other click did - the "first double-click
+    // shows nothing" bug. The Opened notification waits for the render that creates the dialog.
+    private void OpenTrackProperties() {
+        if(showTrackProperties) return;
+        showTrackProperties = true;
+        notifyTrackPropertiesOpened = true;
     }
 
-    protected override Task OnAfterRenderAsync(bool firstRender) {
+    private bool notifyTrackPropertiesOpened = false;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
         if(firstRender) componentCanRender = true;
-        return base.OnAfterRenderAsync(firstRender);
+
+        if(notifyTrackPropertiesOpened && trackProperties != null) {
+            notifyTrackPropertiesOpened = false;
+            await TrackSettingsDialogOpened.InvokeAsync();
+        }
+
+        await base.OnAfterRenderAsync(firstRender);
     }
 
     public override Task SetParametersAsync(ParameterView parameters) {
