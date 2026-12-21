@@ -22,10 +22,10 @@
     @if(!MinimalMode) {
         <div class="header">
             <div class="file-info ellipsis">
-                @* Settings.PrivacyMode blurs these - see Classes/TrackPrivacy.cs. *@
-                <span class="ellipsis"><PrivateText Text="@File?.Title" Mode="Program.Settings.PrivacyMode" /></span>
-                <span class="ellipsis"><PrivateText Text="@File?.Artist" Mode="Program.Settings.PrivacyMode" /></span>
-                <span class="ellipsis"><PrivateText Text="@File?.Album" Mode="Program.Settings.PrivacyMode" /></span>
+                @* Settings.Playback.PrivacyMode blurs these - see Classes/TrackPrivacy.cs. *@
+                <span class="ellipsis"><PrivateText Text="@File?.Title" Mode="Program.Settings.Playback.PrivacyMode" /></span>
+                <span class="ellipsis"><PrivateText Text="@File?.Artist" Mode="Program.Settings.Playback.PrivacyMode" /></span>
+                <span class="ellipsis"><PrivateText Text="@File?.Album" Mode="Program.Settings.Playback.PrivacyMode" /></span>
             </div>
             <div class="time-bpm-key">
                 <div class="time-bpm">

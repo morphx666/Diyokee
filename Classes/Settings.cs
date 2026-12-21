@@ -78,6 +78,7 @@ namespace Diyokee {
             [JsonProperty("bar-lines-waveform")] public bool BarLinesWaveform { get; set; } = true;
             [JsonProperty("bar-lines-overview")] public bool BarLinesOverview { get; set; } = true;
             [JsonProperty("vu-mode")] public VuModes VuMode { get; set; } = VuModes.Both;
+            [JsonProperty("privacy-mode")] public PrivacyModes PrivacyMode { get; set; } = PrivacyModes.Off;
             [JsonProperty("scratch")] public ScratchSettings Scratch { get; set; } = new();
         }
 
@@ -139,7 +140,6 @@ namespace Diyokee {
         [JsonProperty("midi-device-name")] public string MidiDeviceName { get; set; } = "";
         [JsonProperty("midi-profile-name")] public string MidiProfileName { get; set; } = "";
         [JsonProperty("key-notation")] public KeyTools.Notations KeyNotation { get; set; } = KeyTools.Notations.CamelotKey;
-        [JsonProperty("privacy-mode")] public PrivacyModes PrivacyMode { get; set; } = PrivacyModes.Off;
 
         public List<EqualizerProfile> EqualizerProfiles { get; } = [];
 

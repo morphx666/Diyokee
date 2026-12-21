@@ -1,7 +1,7 @@
 namespace Diyokee {
-    // Which parts of a track's tags a deck blurs under Settings.PrivacyMode. The point is to play
-    // an obscure or hard to find record without anyone watching the screen reading its name off
-    // it. Obscured rather than removed, so the deck still visibly has a track loaded and the text
+    // Which parts of a track's tags a deck blurs under Settings.Playback.PrivacyMode. The point is
+    // to play an obscure or hard to find record without anyone watching the screen reading its
+    // name off it. Obscured rather than removed, so the deck still visibly has a track loaded and the text
     // keeps its shape; Components/PrivateText.razor does the drawing. Not a security boundary: the
     // real text is on the page, only unreadable at a glance, which is all this is for.
     //
