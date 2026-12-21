@@ -326,15 +326,21 @@
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.4rem;
     min-height: 1.9rem;
     margin-top: 0.4rem;
 
+    // A zero basis, so the description only ever takes the room left beside the buttons and wraps
+    // its own text there - with an auto basis a long description claimed a whole row and pushed
+    // the buttons onto the next line, under it and to the left. The top padding puts its first line
+    // level with the buttons' text, which a single line used to get from centring.
     .theme-description {
-        flex: 1 1 auto;
+        flex: 1 1 0;
         min-width: 0;
+        padding-top: 0.28rem;
         font-size: 0.78rem;
+        line-height: 1.35;
         color: var(--text-gray);
 
         b {
@@ -367,10 +373,12 @@
 
 // The Library panel's add buttons, small enough to sit on one line with a description.
 .theme-button {
+    flex: none;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
     padding: 0.3rem 0.65rem;
+    white-space: nowrap;
 
     font-size: 0.8rem;
     color: var(--primary-light);
