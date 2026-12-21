@@ -1,0 +1,32 @@
+{
+  "name": "Neon",
+  "description": "Near-black with hot pink and electric cyan.",
+  "decks": [ "#d4146e", "#0a9fb0" ],
+  "vu": {
+    "low": "#39ff14",
+    "mid": "#ffe600",
+    "high": "#ff2e88",
+    "unlit": "#24242f",
+    "beat-1": "#ff2e88",
+    "beat-2": "#00f0ff",
+    "beat-outline": "#07070a"
+  },
+  "interface": {
+    "background": "#07070a",
+    "panel-deepest": "#111116",
+    "panel-dark": "#1a1a22",
+    "panel-light": "#24242f",
+    "panel-lightest": "#4c4c60",
+    "text": "#e8e8f4",
+    "text-muted": "#9a9ab0",
+    "header": "#8a1458",
+    "controls": "#39ff14",
+    "highlight": "#00f0ff",
+    "selection": "#c4007a",
+    "cue-points": "#ffe600",
+    "primary": "#c4007a",
+    "primary-light": "#00f0ff",
+    "secondary": "#5c0a8a",
+    "secondary-light": "#ff2e88"
+  }
+}

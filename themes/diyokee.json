@@ -1,0 +1,32 @@
+{
+  "name": "Diyokee",
+  "description": "The original look: neutral greys, a purple header and cyan controls.",
+  "decks": [ "#977696", "#279597" ],
+  "vu": {
+    "low": "#00cc00",
+    "mid": "#cccc00",
+    "high": "#cc0000",
+    "unlit": "#444444",
+    "beat-1": "#ff8888",
+    "beat-2": "#0088ff",
+    "beat-outline": "#111111"
+  },
+  "interface": {
+    "background": "#111111",
+    "panel-deepest": "#222222",
+    "panel-dark": "#333333",
+    "panel-light": "#444444",
+    "panel-lightest": "#666666",
+    "text": "#cccccc",
+    "text-muted": "#999999",
+    "header": "#563283",
+    "controls": "#4be7fa",
+    "highlight": "#81bcb7",
+    "selection": "#007bff",
+    "cue-points": "#ff9922",
+    "primary": "#007bff",
+    "primary-light": "#00ceff",
+    "secondary": "#721d1d",
+    "secondary-light": "#ff5600"
+  }
+}

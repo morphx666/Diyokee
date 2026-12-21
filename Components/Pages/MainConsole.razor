@@ -10,6 +10,11 @@
 
 <PageTitle>Diyokee</PageTitle>
 
+@* The theme's interface palette, laid over app.css's :root defaults. Here rather than in App.razor
+   or the layout because this is the component that re-renders when the settings dialog saves.
+   Only known variables set to validated #rrggbb colours reach this - see Theme.ToCssDeclarations. *@
+<style>:root { @Theme.ToCssDeclarations(Program.Settings.Palette) }</style>
+
 <div class="main-console"
      tabindex="0"
      @onkeydown="HandleKeyDown"

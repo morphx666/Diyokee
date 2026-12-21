@@ -1,0 +1,32 @@
+{
+  "name": "Arctic",
+  "description": "Cool slate with icy cyan and periwinkle decks.",
+  "decks": [ "#3a9cc0", "#6f86c9" ],
+  "vu": {
+    "low": "#8ae6ff",
+    "mid": "#c9f3ff",
+    "high": "#ff6b6b",
+    "unlit": "#29373c",
+    "beat-1": "#ffcf5c",
+    "beat-2": "#8ae6ff",
+    "beat-outline": "#0d1214"
+  },
+  "interface": {
+    "background": "#0d1214",
+    "panel-deepest": "#161e21",
+    "panel-dark": "#1f2a2e",
+    "panel-light": "#29373c",
+    "panel-lightest": "#56707a",
+    "text": "#dbe9ee",
+    "text-muted": "#8ea6ae",
+    "header": "#1f5566",
+    "controls": "#7fe3ff",
+    "highlight": "#a9e8f5",
+    "selection": "#2a7f99",
+    "cue-points": "#ffcf5c",
+    "primary": "#2a7f99",
+    "primary-light": "#8ae6ff",
+    "secondary": "#4a2f5a",
+    "secondary-light": "#ff8a7a"
+  }
+}

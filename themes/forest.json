@@ -1,0 +1,32 @@
+{
+  "name": "Forest",
+  "description": "Green-tinted panels with moss and teal decks.",
+  "decks": [ "#5d8f2f", "#2e8a83" ],
+  "vu": {
+    "low": "#5fd068",
+    "mid": "#d6d04a",
+    "high": "#e0663c",
+    "unlit": "#28382c",
+    "beat-1": "#e8c547",
+    "beat-2": "#3fa7a0",
+    "beat-outline": "#0c120e"
+  },
+  "interface": {
+    "background": "#0c120e",
+    "panel-deepest": "#151d17",
+    "panel-dark": "#1e2a21",
+    "panel-light": "#28382c",
+    "panel-lightest": "#52705a",
+    "text": "#d4e4d6",
+    "text-muted": "#8fa894",
+    "header": "#2f5a3a",
+    "controls": "#7ed38a",
+    "highlight": "#a8d5a0",
+    "selection": "#3a7d4a",
+    "cue-points": "#e8c547",
+    "primary": "#3a7d4a",
+    "primary-light": "#9be7a6",
+    "secondary": "#6a3a1e",
+    "secondary-light": "#e08a3c"
+  }
+}

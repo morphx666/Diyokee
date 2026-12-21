@@ -1,0 +1,32 @@
+{
+  "name": "Ember",
+  "description": "Warm charcoal and brown, with orange and amber decks.",
+  "decks": [ "#c2531c", "#a3741c" ],
+  "vu": {
+    "low": "#ffb000",
+    "mid": "#ff7a00",
+    "high": "#ff2a1a",
+    "unlit": "#3a2a21",
+    "beat-1": "#ffd23f",
+    "beat-2": "#ff7a2f",
+    "beat-outline": "#120d0a"
+  },
+  "interface": {
+    "background": "#120d0a",
+    "panel-deepest": "#1e1612",
+    "panel-dark": "#2b1f19",
+    "panel-light": "#3a2a21",
+    "panel-lightest": "#6b4f3e",
+    "text": "#e6d6c8",
+    "text-muted": "#a8907c",
+    "header": "#7a2e12",
+    "controls": "#ff8a3d",
+    "highlight": "#ffb877",
+    "selection": "#b4451f",
+    "cue-points": "#ffd23f",
+    "primary": "#c2541f",
+    "primary-light": "#ffa15c",
+    "secondary": "#6e1a14",
+    "secondary-light": "#ff5b3a"
+  }
+}

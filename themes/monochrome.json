@@ -1,0 +1,32 @@
+{
+  "name": "Monochrome",
+  "description": "Greys only, with red kept for the meters' peak.",
+  "decks": [ "#9a9a9a", "#6a6a6a" ],
+  "vu": {
+    "low": "#bdbdbd",
+    "mid": "#e6e6e6",
+    "high": "#ff3b3b",
+    "unlit": "#333333",
+    "beat-1": "#ffffff",
+    "beat-2": "#9a9a9a",
+    "beat-outline": "#0e0e0e"
+  },
+  "interface": {
+    "background": "#0e0e0e",
+    "panel-deepest": "#1a1a1a",
+    "panel-dark": "#262626",
+    "panel-light": "#333333",
+    "panel-lightest": "#5e5e5e",
+    "text": "#e0e0e0",
+    "text-muted": "#8c8c8c",
+    "header": "#3a3a3a",
+    "controls": "#d8d8d8",
+    "highlight": "#f0f0f0",
+    "selection": "#555555",
+    "cue-points": "#ffffff",
+    "primary": "#4a4a4a",
+    "primary-light": "#e0e0e0",
+    "secondary": "#2e2e2e",
+    "secondary-light": "#ff4040"
+  }
+}

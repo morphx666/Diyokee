@@ -1,0 +1,57 @@
+@* A group of colour choices drawn as one segmented bar, each segment the colour itself with its
+   name and hex printed on it. Replaces rows of small swatch buttons with labels beside them, which
+   wrapped wherever they happened to fall and gave no sense of which colours belonged together.
+
+   A bar reads as a set: the panel shades read as the ramp they are, the VU level colours in the
+   order the meter stacks them. The text on each segment is black or white by the segment's own
+   luminance, so it stays legible whatever colour is picked. Clicking a segment opens the same
+   ColorPicker popover the swatch buttons used. *@
+
+<div class="palette-row">
+    @if (Label is not null)
+    {
+        <span class="palette-label">@Label</span>
+    }
+    <div class="palette-bar">
+        @foreach (Swatch swatch in Swatches)
+        {
+            <div class="segment @(IsLight(swatch.Value) ? "on-light" : "on-dark")">
+                <ColorPicker Value="@swatch.Value" Title="@(swatch.Hint.Length > 0 ? $"{swatch.Label}: {swatch.Hint}" : swatch.Label)"
+                             ValueChanged="c => ValueChanged.InvokeAsync(new Change(swatch.Key, c))" Presets="Presets">
+                    <span class="segment-name">@swatch.Label</span>
+                    <span class="segment-hex">@swatch.Value</span>
+                    <i class="fa-solid fa-pen segment-edit"></i>
+                </ColorPicker>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    public readonly record struct Swatch(string Key, string Label, string Value, string Hint = "");
+    public readonly record struct Change(string Key, string Color);
+
+    [Parameter, EditorRequired] public IEnumerable<Swatch> Swatches { get; set; } = [];
+
+    // A caption above the bar.
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public IEnumerable<string>? Presets { get; set; }
+    [Parameter] public EventCallback<Change> ValueChanged { get; set; }
+
+    // WCAG relative luminance. Black and white text have equal contrast against a background of
+    // about 0.18; the threshold sits a little above that, because white on a mid-tone reads as
+    // the intended look on a dark UI where black on it reads as a mistake.
+    private static bool IsLight(string color) {
+        string? hex = ColorPicker.ParseHex(color);
+        if (hex is null) return false;
+
+        int rgb = Convert.ToInt32(hex[1..], 16);
+        static double Linear(int channel) {
+            double c = channel / 255.0;
+            return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+
+        double luminance = 0.2126 * Linear(rgb >> 16 & 0xff) + 0.7152 * Linear(rgb >> 8 & 0xff) + 0.0722 * Linear(rgb & 0xff);
+        return luminance > 0.25;
+    }
+}
