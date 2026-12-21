@@ -678,6 +678,9 @@
 
         // Render Cue Points
         if(Player.File?.CuePoints.Count > 0) {
+            // A fresh path, or the stroke below also repaints every measure line still sitting in
+            // the bar-line path above - in cue orange, so one cue looked like a dozen.
+            await ctx.BeginPathAsync();
             await ctx.SetStrokeStyleAsync("#f92");
             foreach(CuePoint cp in Player.File.CuePoints) {
                 // In the straightened view a cue has to move with the audio it marks, or it points
