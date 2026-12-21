@@ -339,7 +339,9 @@
     --mp-gap: 0.6rem;
     --mp-type-width: 5.5rem;
     --mp-name-width: 11rem;
-    --mp-delete-width: 1.9em;
+    // rem, not em: a button's font size is the browser's own, not the page's, so an em width
+    // would measure differently on the remove button than on the row rules that stop before it.
+    --mp-delete-width: 1.9rem;
 
     display: flex;
     flex-direction: column;
@@ -362,11 +364,21 @@
 
     // Each kind of provider is one click away; no menu to open first.
     .add-providers {
+        position: relative;
         display: flex;
         flex-direction: row;
         gap: 0.5rem;
         padding-top: 0.6rem;
-        border-top: 1px solid var(--panel-background-color-dark);
+
+        // The last row's rule, stopping short of the remove buttons' column like the others.
+        &::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: calc(var(--mp-delete-width) + var(--mp-gap));
+            border-top: 1px solid var(--panel-background-color-dark);
+        }
 
         button {
             display: inline-flex;
