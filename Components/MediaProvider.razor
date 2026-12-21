@@ -1,74 +1,63 @@
-﻿@using Diyokee.MediaProviders
+@using Diyokee.MediaProviders
 @inject IJSRuntime JS
 
-<div class="container">
-    <div class="field">
-        <label for="local-media-type">Type</label>
-        <InputText id="local-media-type" @bind-Value="@Provider.Type" readonly />
-    </div>
+@* One provider per row, under the column titles Settings.razor draws above the list. The type is a
+   label, not a field: it is fixed when the provider is created, and the only way to "change" it is
+   to add one of the other kind. *@
+<div class="provider">
+    <div class="provider-row">
+        <span class="provider-type" title="@(IsDropbox ? "Dropbox" : "Local folder")">
+            <i class="@(IsDropbox ? "fa-brands fa-dropbox" : "fa-solid fa-folder")"></i>
+            <span>@(IsDropbox ? "Dropbox" : "Local")</span>
+        </span>
 
-    <div class="field">
-        <label for="local-media-name">Name</label>
-        <InputText id="local-media-name" @bind-value="@Provider.Name" />
-    </div>
+        <input class="provider-name @(NameConflict ? "invalid" : "")"
+               @bind="Provider.Name"
+               title="@(NameConflict ? "Another provider already has this name" : null)"
+               placeholder="Name" />
 
-    @if(Provider.Type == "dropbox") {
-        bool connected = !string.IsNullOrEmpty(Provider.RefreshToken);
-
-        <div class="field">
-            <label>Status</label>
-            <span class="info">@(connected ? "Connected" : "Not connected")</span>
+        <div class="provider-location">
+            @if(IsDropbox) {
+                if(!IsConnected) {
+                    <button class="text-button" @onclick="Connect">
+                        <i class="fa-brands fa-dropbox"></i> Connect to Dropbox
+                    </button>
+                } else {
+                    @* Read-only because the folder has to exist in the account: it is picked, not typed. *@
+                    <input @bind="Provider.RootDirectory" placeholder="/ (root of the Dropbox)" readonly
+                           class="picker" @onclick="OpenDropboxBrowser" />
+                    <button class="icon-button" title="Choose a folder" @onclick="OpenDropboxBrowser"><i class="fa-solid fa-folder-open"></i></button>
+                    <button class="icon-button" title="Re-authenticate" @onclick="Connect"><i class="fa-solid fa-rotate"></i></button>
+                    <button class="icon-button" title="Disconnect" @onclick="Revoke"><i class="fa-solid fa-link-slash"></i></button>
+                }
+            } else {
+                @* An empty location means "the OS music folder", resolved when the providers are
+                   built (MainConsole.SetMediaProviders). It is shown as the placeholder rather than
+                   written into the field, so the setting keeps following the OS and clearing the
+                   field is how you go back to it. *@
+                <input @bind="Provider.RootDirectory"
+                       placeholder="@MediaProviderLocal.DefaultDirectory"
+                       title="@(string.IsNullOrEmpty(Provider.RootDirectory) ? "The default music folder, used while this is empty" : null)"
+                       class="@(LocationMissing ? "invalid" : "")" />
+                <button class="icon-button" title="Choose a folder" @onclick="OpenFolderBrowser"><i class="fa-solid fa-folder-open"></i></button>
+            }
         </div>
 
-        @if(!connected) {
-            <div class="field">
-                <label>Dropbox</label>
-                <button class="button-select-location" onclick="@Connect">
-                    <i class="fa-brands fa-dropbox"></i> Connect
-                </button>
-            </div>
-        } else {
-            <div class="field">
-                <label for="dropbox-folder">Folder</label>
-                <InputText id="dropbox-folder" @bind-value="@Provider.RootDirectory" placeholder="(root)" readonly />
-                <button class="button-select-location" onclick="@OpenDropboxBrowser"><i class="fa-solid fa-folder"></i></button>
-            </div>
+        <button class="icon-button delete" title="Remove this provider" @onclick="OnDeleteProvider"><i class="fa-solid fa-trash-can"></i></button>
+    </div>
 
-            <div class="field">
-                <label>Connection</label>
-                <button class="button-select-location" onclick="@Connect">
-                    <i class="fa-solid fa-rotate"></i> Re-authenticate
-                </button>
-                <button class="button-select-location" onclick="@Revoke">
-                    <i class="fa-solid fa-link-slash"></i> Revoke
-                </button>
-            </div>
-        }
-
-        @if(awaitingCode) {
-            <div class="field">
-                <label for="dropbox-code">Code</label>
-                <InputText id="dropbox-code" @bind-value="@authCode" placeholder="Paste the code from Dropbox" />
-                <button class="button-select-location" onclick="@Finish">
-                    <i class="fa-solid fa-check"></i> Finish
-                </button>
-            </div>
-        }
-
-        @if(!string.IsNullOrEmpty(statusMessage)) {
-            <div class="field">
-                <span class="info">@statusMessage</span>
-            </div>
-        }
-    } else {
-        <div class="field">
-            <label for="local-media-location">Location</label>
-            <InputText id="local-media-location" @bind-value="@Provider.RootDirectory" />
-            <button class="button-select-location" onclick="@OpenFolderBrowser"><i class="fa-solid fa-folder"></i></button>
+    @if(awaitingCode) {
+        <div class="provider-detail">
+            <input @bind="authCode" @bind:event="oninput" placeholder="Paste the code from Dropbox" />
+            <button class="text-button" @onclick="Finish"><i class="fa-solid fa-check"></i> Finish</button>
         </div>
     }
 
-    <button class="button-delete-provider" onclick="@OnDeleteProvider"><i class="fa-solid fa-circle-xmark"></i></button>
+    @if(!string.IsNullOrEmpty(StatusLine)) {
+        <div class="provider-detail">
+            <span class="info @(LocationMissing ? "warning" : "")">@StatusLine</span>
+        </div>
+    }
 </div>
 
 <FolderBrowser
@@ -88,6 +77,12 @@
     [Parameter]
     public EventCallback OnDeleteProvider { get; set; } = default!;
 
+    // Set by the list when another provider has the same name. Names are keys - the browser's
+    // remembered folder and the dropbox:// scheme are both looked up by them - so two of the same
+    // name would quietly share state.
+    [Parameter]
+    public bool NameConflict { get; set; }
+
     private FolderBrowser folderBrowser = null!;
     private DropboxFolderBrowser dropboxBrowser = null!;
 
@@ -95,8 +90,19 @@
     private string authCode = "";
     private string statusMessage = "";
 
+    private bool IsDropbox => Provider.Type == "dropbox";
+    private bool IsConnected => !string.IsNullOrEmpty(Provider.RefreshToken);
+
+    private string ResolvedLocation => string.IsNullOrEmpty(Provider.RootDirectory)
+        ? MediaProviderLocal.DefaultDirectory
+        : Provider.RootDirectory;
+
+    private bool LocationMissing => !IsDropbox && !Directory.Exists(ResolvedLocation);
+
+    private string StatusLine => LocationMissing ? "This folder does not exist." : statusMessage;
+
     private async Task OpenFolderBrowser() {
-        await folderBrowser.Open(Provider.RootDirectory);
+        await folderBrowser.Open(ResolvedLocation);
     }
 
     // Opens the Dropbox folder tree so the user can pick the provider's root
@@ -122,7 +128,7 @@
 
         string url = DropboxOAuth.BeginAuth(Provider.Name);
         awaitingCode = true;
-        statusMessage = "Approve access in the browser, then paste the code below.";
+        statusMessage = "Approve access in the browser tab that just opened, then paste the code here.";
         await JS.InvokeVoidAsync("open", url, "_blank");
     }
 
@@ -153,6 +159,6 @@
         DropboxConnection.Remove(Provider.Name);
         awaitingCode = false;
         authCode = "";
-        statusMessage = "Connection revoked. Click Save to apply.";
+        statusMessage = "Disconnected. Click Save to apply.";
     }
 }
