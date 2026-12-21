@@ -1,59 +1,18 @@
 ﻿@using static Diyokee.Settings
-@inject IJSRuntime JS
 
-<div class="knobs-container"
-     @oncontextmenu="OpenSubMenu"
-     @onblur="@(() => eqOptionsVisible = false)"
-     @oncontextmenu:preventDefault="true"
-     tabindex="0"
-     @ref="knobs">
+@* The EQ profile is chosen in the settings dialog. Right-click still does nothing here rather
+   than open the browser's own menu over the deck. *@
+<div class="knobs-container" @oncontextmenu:preventDefault="true">
     <Knob Name="HI" @ref="eqHi" ValueChanged="ApplyEqHi" />
     <Knob Name="MID" @ref="eqMid" ValueChanged="ApplyEqMid" />
     <Knob Name="LOW" @ref="eqLow" ValueChanged="ApplyEqLow" />
-
-    <div class="eq-options" style="display: @(eqOptionsVisible ? "block" : "none")">
-        @foreach(var profile in Program.Settings.EqualizerProfiles) {
-            <div class="eq-option @(profile.Name == EqProfile.Name ? "selected" : "")"
-                 @onclick="@(() => {
-                 EqProfile = profile;
-                 eqOptionsVisible = false;
-                 EqProfileChanged.InvokeAsync(EqProfile);
-             })">
-            <div>@profile.Name</div>
-            <div class="frequencies">
-                <span>Low</span><span>@profile.Low.ToString("N2") Hz</span>
-                <span>Mid</span><span>@profile.Mid.ToString("N2") Hz</span>
-                <span>Hi</span><span>@profile.Hi.ToString("N2") Hz</span>
-            </div>
-        </div>
-                }
-    </div>
 </div>
-
-<script>
-    positionSubMenu = (mx, my, container) => {
-        setTimeout(() => {
-            const containerBounds = getElementBounds(container);
-            const subMenu = container.querySelector(".eq-options");
-            const subMenuBounds = getElementBounds(subMenu);
-            if(mx + subMenuBounds[2] < window.innerWidth) {
-                subMenu.style.left = `${mx - containerBounds[0]}px`;
-            } else {
-                subMenu.style.left = `${mx - containerBounds[0] - subMenuBounds[2]}px`;
-            }
-            subMenu.style.top = `${my - containerBounds[1]}px`;
-        }, 100);
-    };
-</script>
 
 @code {
     private Knob? eqHi;
     private Knob? eqMid;
     private Knob? eqLow;
-    private ElementReference? knobs;
     private EqualizerProfile eqProfile = default!;
-
-    private bool eqOptionsVisible = false;
 
     private bool enableMouseEvents = true;
     public bool EnableMouseEvents {
@@ -85,9 +44,6 @@
 
     [Parameter]
     public EventCallback<EqValues> ValueChanged { get; set; }
-
-    [Parameter]
-    public EventCallback<EqualizerProfile> EqProfileChanged { get; set; }
 
     public Eq() {
         eqValues.Hi = 0.5;
@@ -143,10 +99,5 @@
 
             await InvokeAsync(StateHasChanged);
         }
-    }
-
-    private void OpenSubMenu(MouseEventArgs e) {
-        JS.InvokeVoidAsync("positionSubMenu", 0, 0, knobs);
-        eqOptionsVisible = true;
     }
 }

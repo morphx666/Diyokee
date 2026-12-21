@@ -81,7 +81,7 @@
 
         @if(!MinimalMode) {
             <Fader Orientation="Fader.Orientations.Vertical" ValueChanged="ApplyTempo" Name="<i class='fa-solid fa-music'></i>" DefaultValue="0.5" @ref="faderTempo" />
-            <Eq ValueChanged="ApplyEqValues" EqProfileChanged="EqProfileChanged" @ref="EqControls" />
+            <Eq ValueChanged="ApplyEqValues" @ref="EqControls" />
             <Filters ValueChanged="ApplyFilterValues" @ref="FilterControls" />
         }
     </div>
@@ -908,11 +908,6 @@
         eqParams.fCenter = EqControls.EqProfile.Hi;
         eqParams.fGain = (float)(eqValues.Hi * 30 - 15);
         Bass.BASS_FXSetParameters(eqHandle, eqParams);
-    }
-
-    private void EqProfileChanged(EqualizerProfile eqProfile) {
-        if(OtherPlayer != null) OtherPlayer.EqControls.EqProfile = eqProfile;
-        UpdateSettings();
     }
 
     public void SetFiltersValues(double color = -1, double key = -1) {
