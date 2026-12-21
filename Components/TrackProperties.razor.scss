@@ -8,11 +8,6 @@
     align-items: center;
     gap: 0.5rem;
 
-    .notation {
-        left: 0 !important;
-        width: fit-content !important;
-    }
-
     ::deep #key {
         width: auto;
     }

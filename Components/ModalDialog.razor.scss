@@ -95,10 +95,18 @@
             &:has(.autocomplete) {
                 position: relative;
 
+                // Fixed, not absolute: the dialog body is a `.scroller`, so an absolute list that
+                // ran past its bottom edge gave the whole dialog a scrollbar and let the body
+                // scroll. A fixed element's containing block is `.dialog-container` (it has a
+                // transform), which sits OUTSIDE the scroller, so the list neither is clipped by
+                // it nor adds to its overflow. `top`/`left` are therefore set from script when the
+                // list opens (`placeAutocomplete` in TrackProperties.razor), and the list stays
+                // hidden until they have been.
                 .autocomplete {
-                    position: absolute;
-                    top: 100%;
+                    position: fixed;
+                    top: 0;
                     left: 0;
+                    visibility: hidden;
                     width: fit-content;
                     height: fit-content;
                     max-height: 12rem;
@@ -115,6 +123,8 @@
 
                     .item {
                         padding: 0.3rem;
+                        // One line per item, so the list's width is its longest entry.
+                        white-space: nowrap;
 
                         &.selected {
                             background-color: var(--pale-blue);
