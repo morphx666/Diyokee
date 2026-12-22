@@ -90,20 +90,38 @@
         gap: 0.4rem;
     }
 
-    // The deck's tile (bordered, 4px corners) on the input colour so it reads against the dialog,
-    // and the same height as the inputs on the rows above. Every colour is a theme variable.
+    // A square, borderless tile on the input colour, so it reads against the dialog exactly like
+    // the boxes around it. Every colour is a theme variable.
     .grid-button {
         position: relative;
         display: flex;
         align-items: center;
         gap: 0.4rem;
 
+        // Exactly the height of the Downbeat, BPM and Key boxes, by construction rather than by a
+        // number. Those are mono inputs, and Chromium will not let an input's line box shrink
+        // below `normal`, so their `line-height: 0.1rem` is ignored and they come out as tall as
+        // JetBrains Mono's natural line. The `::before` below is a zero-width character in that
+        // font at that size, which gives this tile the same line box, and the padding is the
+        // inputs' 0.3rem - so the tile is exactly an input's height (25.375px in Chromium).
+        // No border, like the inputs: a black one barely shows on the dialog's dark ground, so it
+        // only made the visible fill read shorter than the boxes beside it.
+        // An ASCII "0" squeezed to nothing rather than a zero-width space, which Sass would write
+        // into the CSS as a raw non-ASCII character.
         box-sizing: border-box;
-        height: 1.7rem;
-        padding: 0 0.65rem;
+        padding: 0.3rem 0.65rem;
 
-        border: 1px solid var(--black);
-        border-radius: 4px;
+        &::before {
+            content: "0";
+            width: 0;
+            overflow: hidden;
+            visibility: hidden;
+            margin-right: -0.4rem; // cancel the gap it would otherwise add before the icon
+            font-family: var(--mono-font-family);
+            font-size: 0.9rem;
+            line-height: normal;
+        }
+
         background-color: var(--panel-background-color-dark);
         color: var(--text-white);
 
@@ -116,6 +134,7 @@
 
         i {
             font-size: 0.75rem;
+            line-height: 1;
         }
 
         &:hover {
