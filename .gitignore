@@ -376,3 +376,11 @@ publish.bat
 # AI assistant working notes
 CLAUDE.md
 docs/
+
+# Videos (served from site/videos, too large for git)
+*.mp4
+*.webm
+*.mov
+*.m4v
+*.mkv
+*.avi

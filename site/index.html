@@ -123,10 +123,18 @@ p{margin:0}
 .arrow{display:grid;place-items:center;color:#5a5b63}
 .arrow svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:879px){.arrow svg{transform:rotate(90deg)}}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:28px 40px;margin-top:clamp(44px,5vw,64px);padding-top:clamp(32px,4vw,44px);border-top:1px solid var(--line)}
-.step{display:grid;gap:8px}
-.step b{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--b);color:#06191a;font-weight:700}
+.start{display:grid;gap:clamp(32px,5vw,56px);margin-top:clamp(44px,5vw,64px);padding-top:clamp(32px,4vw,44px);border-top:1px solid var(--line)}
+@media(min-width:960px){.start{grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:center}}
+.start .txt{display:grid;gap:26px}
+.start-h{font-size:clamp(22px,2.2vw,26px)}
+.steps{display:grid;gap:22px}
+.step{display:grid;grid-template-columns:34px minmax(0,1fr);gap:4px 16px;align-content:start}
+.step b{grid-row:span 2;display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--b);color:#06191a;font-weight:700}
 .step p{color:var(--mute)}
+.video{margin:0;display:grid;gap:12px}
+.video .figure{aspect-ratio:16/9;background:#000}
+.video video{display:block;width:100%;height:100%}
+.video figcaption{font-family:var(--mono);font-size:13px;color:var(--mute)}
 code{font-family:var(--mono);font-size:.9em;background:#2a2b31;padding:.1em .4em;border-radius:5px;color:var(--ink);overflow-wrap:anywhere}
 
 /* download */
@@ -174,6 +182,7 @@ footer a:hover{color:var(--ink)}
       <a href="#features">Features</a>
       <a href="#beat-grid">Beat grid</a>
       <a href="#how">How it works</a>
+      <a href="#start">Tutorial</a>
       <a href="#download">Download</a>
     </nav>
     <a class="btn sec sm" href="https://github.com/morphx666/Diyokee">
@@ -332,10 +341,24 @@ footer a:hover{color:var(--ink)}
       </div>
     </div>
 
-    <div class="steps">
-      <div class="step"><b>1</b><h3>Download</h3><p>Grab the zip for your platform below and unzip it anywhere.</p></div>
-      <div class="step"><b>2</b><h3>Run</h3><p>Start <code>Diyokee-server</code>. On a Mac, run <code>./pre-run.sh</code> once first.</p></div>
-      <div class="step"><b>3</b><h3>Open</h3><p>Point a browser at <code>http://localhost:5001</code> and load a track onto each deck.</p></div>
+    <div class="start" id="start">
+      <div class="txt">
+        <h3 class="start-h">Up and running in three steps</h3>
+        <div class="steps">
+          <div class="step"><b>1</b><h3>Download</h3><p>Grab the zip for your platform below and unzip it anywhere.</p></div>
+          <div class="step"><b>2</b><h3>Run</h3><p>Start <code>Diyokee-server</code>. On a Mac, run <code>./pre-run.sh</code> once first.</p></div>
+          <div class="step"><b>3</b><h3>Open</h3><p>Point a browser at <code>http://localhost:5001</code> and load a track onto each deck.</p></div>
+        </div>
+      </div>
+      <figure class="video">
+        <div class="figure">
+          <video controls playsinline preload="metadata" width="1920" height="1080" poster="img/tutorial-poster.webp" aria-label="Getting started with Diyokee: a video tutorial">
+            <source src="videos/diyokee-intro-01.mp4" type="video/mp4">
+            <a href="videos/diyokee-intro-01.mp4">Download the getting-started video</a>
+          </video>
+        </div>
+        <figcaption>Getting started · 3:30</figcaption>
+      </figure>
     </div>
   </div>
 </section>
