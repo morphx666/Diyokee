@@ -1,0 +1,81 @@
+@inject IJSRuntime JS
+
+@* A compact horizontal level: a slider the height of a dialog row, for where a Fader or a Knob
+   would be taller than everything beside it. Drag or click to set it, the wheel nudges it,
+   double-click puts it back. Drag handling is MouseSupport's, like every other control here. *@
+<MouseSupport OnMouseEvent="@HandleMouseEvent">
+    <div class="level-bar @(Dim ? "dim" : "")"
+         title="@Title"
+         style="--level: @((Value * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"
+         @ondblclick="() => SetValue(DefaultValue)">
+        <i class="fa-solid @(Value <= 0 ? "fa-volume-xmark" : "fa-volume-low")"></i>
+        <div class="track" @ref="track">
+            <div class="fill"></div>
+            <div class="thumb"></div>
+        </div>
+        <span class="readout">@((int)Math.Round(Value * 100))</span>
+    </div>
+</MouseSupport>
+
+@code {
+    [Parameter]
+    public double Value { get; set; } = 0.5;
+
+    [Parameter]
+    public double DefaultValue { get; set; } = 0.5;
+
+    [Parameter]
+    public EventCallback<double> ValueChanged { get; set; }
+
+    // Drawn subdued but still adjustable, for a level whose source is switched off: setting it
+    // ahead of switching on is reasonable, and greying it out entirely would say otherwise.
+    [Parameter]
+    public bool Dim { get; set; }
+
+    [Parameter]
+    public string Title { get; set; } = "";
+
+    [CascadingParameter]
+    private MouseState mouseState { get; set; } = default!;
+
+    private ElementReference track;
+    private Bounds? trackBounds;
+    private bool dragging;
+
+    private async Task SetValue(double value) {
+        value = Math.Clamp(value, 0, 1);
+        if(value == Value) return;
+
+        Value = value;
+        await ValueChanged.InvokeAsync(value);
+    }
+
+    private async Task HandleMouseEvent() {
+        // The wheel arrives with no position: a notch is 5%.
+        if(mouseState.X < 0) {
+            await InvokeAsync(async () => {
+                await SetValue(Value - mouseState.DeltaY * 0.05);
+                StateHasChanged();
+            });
+            return;
+        }
+
+        // Measured once per drag, at the press: the dialog can be moved between drags, and the
+        // bar does not move during one.
+        if(!dragging) {
+            if(mouseState.ButtonsDown < 0) return;
+            dragging = true;
+            trackBounds = new Bounds(await JS.InvokeAsync<double[]>("getElementBounds", track));
+        }
+
+        if(trackBounds is { Width: > 0 } b) {
+            double value = (mouseState.X - b.X) / b.Width;
+            await InvokeAsync(async () => {
+                await SetValue(value);
+                StateHasChanged();
+            });
+        }
+
+        if(mouseState.ButtonsDown < 0) dragging = false;   // released
+    }
+}

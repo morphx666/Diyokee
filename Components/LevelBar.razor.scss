@@ -1,0 +1,95 @@
+// A tile in the same language as the Track Properties grid buttons - borderless, on the input
+// colour, the height of the boxes around it - with a thin rail in place of a label. Every colour is
+// a theme variable.
+.level-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    width: 10rem;
+
+    // The height trick the grid tiles use (TrackProperties.razor.scss, .grid-button): a zero-width
+    // "0" in the mono font gives this the same line box as the mono inputs, and the padding is
+    // theirs, so the bar comes out exactly as tall as the boxes beside it.
+    box-sizing: border-box;
+    padding: 0.3rem 0.65rem;
+
+    &::before {
+        content: "0";
+        width: 0;
+        overflow: hidden;
+        visibility: hidden;
+        margin-right: -0.55rem;   // cancel the gap it would otherwise add before the icon
+        font-family: var(--mono-font-family);
+        font-size: 0.9rem;
+        line-height: normal;
+    }
+
+    background-color: var(--panel-background-color-dark);
+    color: var(--text-white);
+    cursor: ew-resize;
+    user-select: none;
+
+    transition: background-color 150ms, opacity 150ms;
+
+    &:hover {
+        background-color: var(--panel-background-color-light);
+    }
+
+    i {
+        width: 0.9rem;   // the muted icon is wider; do not let it shove the rail about
+        font-size: 0.75rem;
+        line-height: 1;
+        color: var(--text-gray);
+    }
+
+    // The rail. Tall enough to hit, drawn thin: the hit area is the whole padded track.
+    .track {
+        position: relative;
+        flex: 1;
+        align-self: stretch;
+
+        &::before {   // the unfilled rail
+            content: "";
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 50%;
+            height: 2px;
+            transform: translateY(-50%);
+            background-color: var(--panel-background-color-light-light);
+        }
+
+        .fill {
+            position: absolute;
+            left: 0;
+            top: 50%;
+            width: var(--level);
+            height: 2px;
+            transform: translateY(-50%);
+            background-color: var(--ctrl-highlight-soft);
+        }
+
+        .thumb {
+            position: absolute;
+            left: var(--level);
+            top: 50%;
+            width: 4px;
+            height: 70%;
+            transform: translate(-50%, -50%);
+            border-radius: 1px;
+            background-color: color-mix(in srgb, var(--text-white), transparent 15%);
+        }
+    }
+
+    .readout {
+        min-width: 3ch;
+        text-align: right;
+        font-family: var(--mono-font-family);
+        font-size: 0.75rem;
+        color: var(--text-gray);
+    }
+
+    &.dim {
+        opacity: 0.55;
+    }
+}

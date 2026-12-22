@@ -426,6 +426,12 @@ public sealed class ScratchEngine : IDisposable {
     // buffering. Used only where the decode position is genuinely what is wanted.
     public double DecodeSeconds => Volatile.Read(ref playhead) / sampleRate;
 
+    // Frames emitted since the last output reset - the output-frame clock SourceSecondsAtOutputFrame
+    // is indexed by. Read from a DSP on this stream, which runs on the audio thread straight after
+    // the STREAMPROC, it is the frame just past the end of the block that DSP has been handed - so
+    // the DSP can tell exactly which source position each of its samples came from. Metronome.
+    public long OutputFrames => Volatile.Read(ref outputFrames);
+
     // ---------------------------------------------------------------- loop
 
     // The boundary this pass through the loop will wrap at, which is not necessarily the loop

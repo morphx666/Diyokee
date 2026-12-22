@@ -146,6 +146,24 @@
                 </div>
             }
 
+            @* Under the grid on purpose: this is how a grid gets checked by ear. It ticks on the
+               grid's beats, accenting each bar, and only while the preview is playing. *@
+            <div class="field metronome-container">
+                <label>Metronome</label>
+                <div class="grid-buttons">
+                    <div class="grid-button led @(metronome.Enabled ? "green active" : "")"
+                         @onclick="ToggleMetronome"
+                         title="Click on every beat of the grid while the track plays">
+                        <i class="fa-solid fa-drum"></i><span>On</span>
+                    </div>
+                    <LevelBar Value="@metronome.Level"
+                              DefaultValue="0.6"
+                              ValueChanged="SetMetronomeLevel"
+                              Dim="@(!metronome.Enabled)"
+                              Title="Metronome level, against the track" />
+                </div>
+            </div>
+
             <div class="key-notation-container">
                 <div class="field"
                     tabindex="2"
@@ -226,6 +244,7 @@
                 Color = Program.Settings.Playback.Players.FirstOrDefault()?.Color ?? "#977696"
             })"
             MinimalMode="true"
+            Metronome="@metronome"
             GridEditing="@gridEditing"
             ShowGridDetail="true"
             GridChanged="@(() => InvokeAsync(StateHasChanged))"
@@ -336,6 +355,23 @@
     public Player? PreviewPlayer => dialog is { IsOpen: true } ? player : null;
 
     private bool gridEditing;
+
+    // Applied straight to the audio, and written through to the settings as it changes rather than
+    // on Save: it is a listening aid, not an edit to the track, so Cancel has nothing to undo.
+    private readonly Metronome metronome = new() {
+        Enabled = Program.Settings.Playback.MetronomeEnabled,
+        Level = Program.Settings.Playback.MetronomeLevel
+    };
+
+    private void ToggleMetronome() {
+        metronome.Enabled = !metronome.Enabled;
+        Program.Settings.Playback.MetronomeEnabled = metronome.Enabled;
+    }
+
+    private void SetMetronomeLevel(double value) {
+        metronome.Level = value;
+        Program.Settings.Playback.MetronomeLevel = metronome.Level;
+    }
 
     // The entire beat grid UI. Individual markers are never listed here - they are created and
     // removed on the waveform itself - so this is only the mode switch and a way out.

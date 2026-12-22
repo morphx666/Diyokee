@@ -88,6 +88,11 @@ namespace Diyokee {
             [JsonProperty("vu-mode")] public VuModes VuMode { get; set; } = VuModes.Both;
             [JsonProperty("privacy-mode")] public PrivacyModes PrivacyMode { get; set; } = PrivacyModes.Off;
             [JsonProperty("scratch")] public ScratchSettings Scratch { get; set; } = new();
+
+            // The Track Properties metronome. Kept here, not in the dialog, so the click level a
+            // user settled on is still there the next time - the dialog is rebuilt on every open.
+            [JsonProperty("metronome-enabled")] public bool MetronomeEnabled { get; set; } = false;
+            [JsonProperty("metronome-level")] public double MetronomeLevel { get; set; } = 0.6;
         }
 
         // TouchModes and ReleaseModes live in ScratchModes.cs, which has no dependencies, so the

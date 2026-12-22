@@ -171,6 +171,11 @@
     [JsonProperty] private int gainHandle = 0;
     [JsonProperty] private int pitchHandle = 0;
 
+    // The volume fader, applied on the engine's stream instead of in the mixer matrix. Only built
+    // for a deck carrying a metronome, so the click can be added after the fader and keep a level
+    // of its own; 0 everywhere else, and then the matrix applies the fader as it always has.
+    [JsonProperty] private int faderHandle = 0;
+
     [JsonProperty] private BASS_BFX_PEAKEQ eqParams = new();
     [JsonProperty] private BASS_BFX_VOLUME gain = new();
     [JsonProperty] private BASS_BFX_PITCHSHIFT pitch = new();
@@ -252,6 +257,11 @@
 
     [Parameter]
     public bool MinimalMode { get; set; } = false;
+
+    // A click on every grid beat, mixed into this deck's audio. Only the Track Properties preview
+    // passes one; it is owned by whoever passes it, so its state outlives a track change here.
+    [Parameter, JsonIgnore]
+    public Metronome? Metronome { get; set; }
 
     [CascadingParameter]
     private MouseState mouseState { get; set; } = default!;
@@ -767,6 +777,7 @@
 
     private void ApplyTrackVolume(double value) {
         trackVolume = value;
+        if(faderHandle != 0) Bass.BASS_FXSetParameters(faderHandle, new BASS_BFX_VOLUME { fVolume = (float)value });
         SetAudioMatrixVolume();
     }
 
@@ -956,6 +967,7 @@
         gainHandle = 0;
         eqHandle = 0;
         pitchHandle = 0;
+        faderHandle = 0;
 
         // Or the next track inherits this one's correction until the first anchor crossing.
         warpFactor = 1.0;
@@ -1034,6 +1046,23 @@
         ApplyScratchSettings();
         bassErrorCode = Bass.BASS_ErrorGetCode();
         if(streamHandle == 0 || bassErrorCode != BASSError.BASS_OK) return (bassErrorCode, nameof(streamHandle));
+
+        // On the engine's own stream, because that is the one place that knows which source
+        // position every frame came from - see Metronome. Re-attached on every build: the DSP
+        // goes with the stream it was set on.
+        if(Metronome != null) {
+            Metronome.Attach(streamHandle, engine, () => grid, channelInfo.freq, channelInfo.chans);
+
+            // The fader goes in ahead of the click (FaderPriority runs first), so it fades the
+            // track and leaves the click alone. See SetAudioMatrixVolume.
+            faderHandle = Bass.BASS_ChannelSetFX(streamHandle, BASSFXType.BASS_FX_BFX_VOLUME, Metronome.FaderPriority);
+            bassErrorCode = Bass.BASS_ErrorGetCode();
+            if(faderHandle == 0 || bassErrorCode != BASSError.BASS_OK) return (bassErrorCode, nameof(faderHandle));
+
+            // At the fader's current value at once: a new FX starts at unity, and a chain rebuilt
+            // after a stall (MonitorPlayback) does not go back through ApplyTrackVolume.
+            Bass.BASS_FXSetParameters(faderHandle, new BASS_BFX_VOLUME { fVolume = (float)trackVolume });
+        }
 
         if(!MinimalMode) {
             // Gain Control
@@ -1626,6 +1655,10 @@
 
         int mainOutputDevicesCount = Program.Settings.Audio.MainOutputDevice.Count;
 
+        // With a metronome the fader has already been applied upstream, before the click was added
+        // (see faderHandle), so applying it here again would fade the click after all.
+        double fader = faderHandle != 0 ? 1.0 : trackVolume;
+
         // Main output devices
         for(int mainDeviceIndex = 0; mainDeviceIndex < mainOutputDevicesCount; mainDeviceIndex++) {
             var speakersMatrix = GetSpeakersMatrix(mainDeviceIndex);
@@ -1634,9 +1667,9 @@
                     if(MinimalMode) {
                         // In minimal mode (TrackProperties) we mute the main output if the send to monitor toggle is ON (which should be by default)
                         // So, basically, in minimal mode, the send to monitor button behaves like a toggle
-                        speakersMatrix[i, j] *= (float)(sendToMonitor ? 0 : trackVolume);
+                        speakersMatrix[i, j] *= (float)(sendToMonitor ? 0 : fader);
                     } else {
-                        speakersMatrix[i, j] *= (float)(trackVolume * crossFaderVolume);
+                        speakersMatrix[i, j] *= (float)(fader * crossFaderVolume);
                     }
                 }
             }
@@ -1654,7 +1687,7 @@
             var speakersMatrix = GetSpeakersMatrix(mainOutputDevicesCount + monitorDeviceIndex);
             for(int i = 0; i < speakersMatrix.GetLength(0); i++) {
                 for(int j = 0; j < speakersMatrix.GetLength(1); j++) {
-                    speakersMatrix[i, j] *= (float)(sendToMonitor ? (trackVolume * monitorMix) : (1.0 - monitorMix) * trackVolume * crossFaderVolume * monitorVolume);
+                    speakersMatrix[i, j] *= (float)(sendToMonitor ? (fader * monitorMix) : (1.0 - monitorMix) * fader * crossFaderVolume * monitorVolume);
                 }
             }
             // The offset used to be folded back into the loop variable, which then skipped every
@@ -1771,7 +1804,9 @@
             if(++interval > 30) {
                 if(IsPlaying) {
                     float[] levelsReal = BassMix.BASS_Mixer_ChannelGetLevel(handle: masterSplitterHandle, flags: BASSLevel.BASS_LEVEL_MONO);
-                    vuMeter?.SetLevel(levelsReal[0], levelsReal[0] * trackVolume * crossFaderVolume, InBeatIndex);
+                    // Behind an upstream fader the splitter's level is already post-fader.
+                    double fader = faderHandle != 0 ? 1.0 : trackVolume;
+                    vuMeter?.SetLevel(levelsReal[0], levelsReal[0] * fader * crossFaderVolume, InBeatIndex);
                 } else {
                     vuMeter?.SetLevel(0, 0, InBeatIndex);
                 }
