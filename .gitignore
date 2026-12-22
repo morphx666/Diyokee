@@ -364,6 +364,7 @@ FodyWeavers.xsd
 
 /Data/cache.*
 Components/**/*.css
+Components/**/*.css.map
 secrets.json
 settings*.json
 !/bass/**
