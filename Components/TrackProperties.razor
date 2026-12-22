@@ -113,22 +113,21 @@
 
             <div class="field grid-container">
                 <label>Grid</label>
-                @* One control, not three. These used to wear `.recalculate`, the style built for
-                   the bare icon buttons on the Downbeat and BPM rows, so they arrived as low
-                   opacity text with a divider between each - and the dividers read louder than
-                   the buttons did. *@
-                <div class="segmented">
-                    <div class="segment @(gridEditing ? "active" : "")"
+                @* Tiles in the deck's button language, so this row matches the Player beside it:
+                   Edit is a mode and shows it with an LED, as the deck's Loop button does; Auto
+                   and Reset are actions. *@
+                <div class="grid-buttons">
+                    <div class="grid-button led @(gridEditing ? "green active" : "")"
                          @onclick="ToggleGridEditing"
                          title="Drag any beat in the waveform onto the audio it belongs on">
                         <i class="fa-solid fa-ruler-horizontal"></i><span>Edit</span>
                     </div>
-                    <div class="segment @(gridAligning ? "working" : "")"
+                    <div class="grid-button led @(gridAligning ? "cyan working" : "")"
                          @onclick="AutoGrid"
                          title="Listen to the track from the downbeat on and correct the grid wherever the beats have drifted">
                         <i class="fa-solid @(gridAligning ? "fa-spinner fa-spin" : "fa-wand-magic-sparkles")"></i><span>Auto</span>
                     </div>
-                    <div class="segment danger @(HasCustomGrid ? "" : "disabled")"
+                    <div class="grid-button danger @(HasCustomGrid ? "" : "disabled")"
                          @onclick="ResetGrid"
                          title="Discard every grid change and go back to the detected BPM and downbeat">
                         <i class="fa-solid fa-rotate-left"></i><span>Reset</span>
