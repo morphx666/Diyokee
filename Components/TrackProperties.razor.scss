@@ -10,8 +10,9 @@
 // its specificity. `flex-shrink: 0` because a label is a flex item: in a crowded row (Artist, the
 // three Downbeat boxes) it would otherwise shrink back toward 9ch and that row would drift left.
 // Genre and Year sit mid-row and opt out with `.no-min-size`.
+// 6.5rem since the Metronome row: "Metronome" is the longest label, and at 5.5rem it ran into its tile.
 label:not(.no-min-size) {
-    width: 5.5rem;
+    width: 6.5rem;
     flex-shrink: 0;
 }
 
@@ -93,8 +94,9 @@ label:not(.no-min-size) {
     border-bottom: 1px solid var(--panel-background-color-dark);
 }
 // The whole beat grid UI: a mode switch and a way out. Individual markers are created and removed
-// on the waveform itself, so there is nothing here to list.
-.grid-container {
+// on the waveform itself, so there is nothing here to list. The metronome row below it uses the
+// same tiles, so the two read as one block.
+.grid-container, .metronome-container {
     // No margin before the first tile: the dialog aligns every row's control against the end of
     // its label, and the old segmented bar's left margin is what pushed this row out of line.
     .grid-buttons {
