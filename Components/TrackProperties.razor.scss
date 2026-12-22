@@ -2,6 +2,19 @@
     max-width: 9rem;
 }
 
+// One label column for the whole dialog. ModalDialog sizes labels with `min-width: 9ch`, but `ch`
+// is the width of the font's "0" and varies between browsers: in some, 9ch is narrower than
+// "Downbeat", so that one label grew to fit its text and pushed its boxes ~2px right of every
+// other row. A fixed width the text never outgrows keeps every row's control on the same line.
+// It is `width`, not `min-width`, so it combines with ModalDialog's rule instead of fighting
+// its specificity. `flex-shrink: 0` because a label is a flex item: in a crowded row (Artist, the
+// three Downbeat boxes) it would otherwise shrink back toward 9ch and that row would drift left.
+// Genre and Year sit mid-row and opt out with `.no-min-size`.
+label:not(.no-min-size) {
+    width: 5.5rem;
+    flex-shrink: 0;
+}
+
 .key-notation-container {
     display: flex;
     flex-direction: row;
