@@ -82,86 +82,94 @@
 // The whole beat grid UI: a mode switch and a way out. Individual markers are created and removed
 // on the waveform itself, so there is nothing here to list.
 .grid-container {
-    // One bordered group with the segments butted together, so the row reads as a single control
-    // rather than three loose words. The divider between segments is a hairline INSIDE the group,
-    // which is a different thing from the free-standing dividers `.recalculate` produces.
-    .segmented {
+    // No margin before the first tile: the dialog aligns every row's control against the end of
+    // its label, and the old segmented bar's left margin is what pushed this row out of line.
+    .grid-buttons {
         display: flex;
-        align-items: stretch;
-        margin-left: 0.5rem;
-        border: 1px solid var(--panel-background-color-light);
-        border-radius: 5px;
+        align-items: center;
+        gap: 0.4rem;
+    }
 
-        // So a segment's fill reaches the rounded corners instead of squaring them off.
-        overflow: hidden;
+    // The deck's tile (bordered, 4px corners) on the input colour so it reads against the dialog,
+    // and the same height as the inputs on the rows above. Every colour is a theme variable.
+    .grid-button {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
 
-        background-color: #ffffff08;
+        box-sizing: border-box;
+        height: 1.7rem;
+        padding: 0 0.65rem;
 
-        .segment {
-            display: flex;
-            align-items: center;
-            gap: 0.35rem;
+        border: 1px solid var(--black);
+        border-radius: 4px;
+        background-color: var(--panel-background-color-dark);
+        color: var(--text-white);
 
-            padding: 0.28rem 0.6rem;
-            font-size: 0.72rem;
-            white-space: nowrap;
-            color: var(--ctrl-highlight-soft);
-            cursor: pointer;
+        font-size: 0.8rem;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
 
-            transition: background-color 150ms, color 150ms;
+        transition: background-color 150ms, color 150ms;
 
-            &:not(:last-child) {
-                border-right: 1px solid var(--panel-background-color-light);
+        i {
+            font-size: 0.75rem;
+        }
+
+        &:hover {
+            background-color: var(--panel-background-color-light);
+        }
+
+        // Room for the LED in the corner; app.css draws it, these sizes are the deck's small one.
+        &.led {
+            padding-right: 1.1rem;
+
+            &::after {
+                width: 5px;
+                height: 5px;
+                right: 3px;
+                bottom: 3px;
+                border-width: 1px;
+                background-color: var(--panel-background-color-dark-dark);
             }
 
-            i {
-                font-size: 0.7rem;
-                opacity: 0.85;
-            }
+            &.green::after { background-color: var(--led-green); }
+            &.cyan::after { background-color: var(--led-cyan); }
+        }
 
-            &:hover {
-                background-color: #ffffff14;
-                color: var(--text-white);
-            }
+        // Editing is a MODE, so it stays lit for as long as it is on; the LED carries that.
+        &.active {
+            color: color-mix(in srgb, var(--text-white), white 50%);
+        }
 
-            // Editing is a MODE, so it stays lit for as long as it is on. The other two are
-            // actions and light only under the pointer - that difference is the whole reason a
-            // segmented control suits this row.
-            &.active {
-                background-color: #4183c4;
-                color: #fff;
+        // Measuring takes a few seconds, so the tile has to look occupied - otherwise the only
+        // feedback is that nothing happens.
+        &.working {
+            color: var(--text-gray);
+            pointer-events: none;
+        }
 
-                i { opacity: 1; }
-            }
+        &.danger:hover {
+            background-color: var(--secondary);
+        }
 
-            // Measuring takes a few seconds, so the segment has to look occupied - otherwise the
-            // only feedback is that nothing happens.
-            &.working {
-                color: #6fd39b;
-                pointer-events: none;
-            }
-
-            &.danger:hover {
-                background-color: #8a3030;
-                color: #fff;
-            }
-
-            // Nothing to reset is worth showing rather than hiding: it is also the readout that
-            // says this track's grid is untouched.
-            &.disabled {
-                opacity: 0.3;
-                pointer-events: none;
-            }
+        // Nothing to reset is worth showing rather than hiding: it is also the readout that says
+        // this track's grid is untouched. The app's disabled tile, as `.button-3d.disabled`.
+        &.disabled {
+            background-color: var(--panel-background-color-light);
+            color: var(--text-gray);
+            pointer-events: none;
         }
     }
 
     .grid-summary {
-        margin-left: 0.4rem;
-        color: #888;
-        font-size: 0.7rem;
+        margin-left: 0.6rem;
+        color: var(--text-gray);
+        font-size: 0.78rem;
         white-space: nowrap;
     }
-
 }
 
 // What the last automatic run actually did. Best effort deserves an account of itself: how many
@@ -176,9 +184,9 @@
         // out of the dialog, which is what an ellipsis was papering over.
         max-width: 28rem;
 
-        color: var(--ctrl-highlight-soft);
-        font-size: 0.7rem;
-        line-height: 1.4;
+        color: var(--text-gray);
+        font-size: 0.78rem;
+        line-height: 1.45;
         overflow-wrap: break-word;
     }
 }
