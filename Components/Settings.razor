@@ -682,8 +682,10 @@
             return;
         }
 
-        updateChanges = await ChangesSinceRunningBuild(release) ?? release.Changes;
-        updateChangesComplete = updateChanges != release.Changes;
+        // The manifest's list is filtered here too: one already hosted may predate the filter.
+        List<string>? sinceRunningBuild = await ChangesSinceRunningBuild(release);
+        updateChangesComplete = sinceRunningBuild is not null;
+        updateChanges = sinceRunningBuild ?? release.Changes.Where(ReleaseManifest.IsAppChange).ToList();
         updateState = UpdateStates.Available;
     }
 

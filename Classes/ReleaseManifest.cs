@@ -42,6 +42,14 @@ namespace Diyokee {
             return phrase.TrimEnd('.', ' ');
         }
 
+        // False for a commit that says nothing about the app - one whose first phrase is about the
+        // README, or the version bump publish.bat commits - so the change lists, written into the
+        // manifest or shown by Settings > About, leave it out.
+        public static bool IsAppChange(string phrase) {
+            return !phrase.Contains("README", StringComparison.OrdinalIgnoreCase)
+                && !phrase.StartsWith("Bump version to ", StringComparison.Ordinal);
+        }
+
         public static async Task<ReleaseManifest?> FetchAsync(HttpClient http, CancellationToken cancellationToken = default) {
             // The query string defeats any cache between here and the server: a stale answer is
             // exactly the wrong one for "is there something newer".

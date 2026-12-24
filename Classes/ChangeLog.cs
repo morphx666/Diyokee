@@ -32,8 +32,9 @@ namespace Diyokee {
             return sha.Length >= 7 && sha.All(Uri.IsHexDigit) ? sha : null;
         }
 
-        // The first phrase of every commit after `from` up to and including `to`, newest first and
-        // without merges; an empty list when the two are the same commit. Null when GitHub cannot say.
+        // The first phrase of every commit after `from` up to and including `to`, newest first,
+        // without merges or README-only commits; an empty list when there is nothing else. Null when
+        // GitHub cannot say.
         public static async Task<List<string>?> BetweenAsync(HttpClient http, string from, string to, CancellationToken cancellationToken = default) {
             if(string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to)) return null;
 
@@ -56,7 +57,7 @@ namespace Diyokee {
                 foreach(Commit commit in comparison.Commits) {
                     if(commit.Parents.Count > 1) continue;
                     string phrase = ReleaseManifest.FirstPhrase(commit.Details?.Message ?? "");
-                    if(phrase.Length > 0) changes.Add(phrase);
+                    if(phrase.Length > 0 && ReleaseManifest.IsAppChange(phrase)) changes.Add(phrase);
                 }
 
                 if(comparison.Commits.Count < PageSize) break;
