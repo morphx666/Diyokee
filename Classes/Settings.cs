@@ -75,6 +75,7 @@ namespace Diyokee {
             ];
             [JsonProperty("waveform-zoom")] public int WaveformZoom { get; set; } = 5;
             [JsonProperty("beatmatching-display")] public bool BeatmatchingDisplay { get; set; } = false;
+            [JsonProperty("fx-panel-expanded")] public bool FxPanelExpanded { get; set; } = false;
             [JsonProperty("enable-track-prescan")] public bool EnablePrescan { get; set; } = false;
             [JsonProperty("snap-to-downbeat-onload")] public bool SnapToDownBeatOnLoad { get; set; } = true;
 
@@ -123,6 +124,26 @@ namespace Diyokee {
             [JsonProperty("loop-size")] public double LoopSize { get; set; } = 8;
             [JsonProperty("jump-size")] public double JumpSize { get; set; } = 8;
             [JsonProperty("reverse-controls")] public bool ReverseControls { get; set; } = false;
+            [JsonProperty("fx")] public FxSettings Fx { get; set; } = new();
+        }
+
+        // A deck's effect settings, so the knobs come back where they were left. Whether each effect
+        // is switched on is deliberately not kept: an effect that starts up engaged on the next run
+        // is a surprise nobody wants mid-set. Defaults match the effects' own (Classes/Fx).
+        public class FxSettings {
+            [JsonProperty("reverb-size")] public double ReverbSize { get; set; } = 0.6;
+            [JsonProperty("reverb-tone")] public double ReverbTone { get; set; } = 0.5;
+            [JsonProperty("reverb-mix")] public double ReverbMix { get; set; } = 0.35;
+            [JsonProperty("delay-beats")] public double DelayBeats { get; set; } = 0.5;
+            [JsonProperty("delay-feedback")] public double DelayFeedback { get; set; } = 0.45;
+            [JsonProperty("delay-mix")] public double DelayMix { get; set; } = 0.4;
+            [JsonProperty("flanger-beats")] public double FlangerBeats { get; set; } = 8;
+            [JsonProperty("flanger-resonance")] public double FlangerResonance { get; set; } = 0.5;
+            [JsonProperty("flanger-mix")] public double FlangerMix { get; set; } = 0.7;
+            [JsonProperty("chopper-step-beats")] public double ChopperStepBeats { get; set; } = 1;
+            // One entry per step: the step of the window it plays, or -1 for silence. An array, not a
+            // List: Newtonsoft appends to a pre-filled List on load, which would double it every run.
+            [JsonProperty("chopper-pattern")] public int[] ChopperPattern { get; set; } = [0, 1, 2, 3, 4, 5, 6, 7];
         }
 
         [JsonProperty("webhost-url")] public string WebHostUrl { get; set; } = "http://localhost:5001";

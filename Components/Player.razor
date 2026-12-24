@@ -184,6 +184,14 @@
     // stream used to be, so everything downstream of it is unchanged.
     [JsonIgnore] private ScratchEngine? engine;
 
+    // Reverb, delay, flanger and chopper. Outlives the streams - the knobs keep their settings
+    // across track loads - and is re-hooked into every chain CreateStreams builds. See DeckEffects.
+    [JsonIgnore] public DeckEffects Effects { get; } = new();
+
+    // Raised when an effect is switched from somewhere other than the FX panel itself - a MIDI
+    // controller - so the panel can light up to match.
+    public event Action? FxChanged;
+
     [JsonProperty] private double trackGain = 1.0;
     [JsonProperty] public double trackVolume = 1.0;
     [JsonProperty] public double monitorMix = 1.0;
@@ -1121,6 +1129,11 @@
             int dspHandle = Bass.BASS_ChannelSetDSP(tempoHandle, dspResonantFilter, IntPtr.Zero, 0);
             bassErrorCode = Bass.BASS_ErrorGetCode();
             if(dspHandle == 0 || bassErrorCode != BASSError.BASS_OK) return (bassErrorCode, nameof(dspHandle));
+
+            // Effects: the chopper on the engine's stream, the rest after the filter on this one.
+            // Not in minimal mode - the Track Properties preview has no FX panel to drive them.
+            Effects.Attach(tempoHandle, streamHandle, engine, () => grid, channelInfo.freq, channelInfo.chans);
+            Effects.BeatSeconds = HeardBeatSeconds();
         }
 
         return CreateSplitters();
@@ -1261,6 +1274,43 @@
 
     public void Dispose() {
         lock(livePlayers) livePlayers.Remove(this);
+        Effects.Detach();
+    }
+
+    // ---------------------------------------------------------------- effects
+
+    // How long a beat lasts as the deck is being heard, which is what the delay and the flanger
+    // are timed in. The grid's local tempo, through the warp (so a warped stretch reads as the
+    // tempo it is corrected to) and the tempo fader.
+    private double HeardBeatSeconds() {
+        double bpm = grid.TempoAt(engine?.DecodeSeconds ?? 0);
+        if(!(bpm > 0)) bpm = File?.BPM ?? 0;
+        if(!(bpm > 0)) bpm = 120;
+
+        double rate = (1.0 + ReScaleTempoFader()) * (double.IsFinite(warpFactor) ? warpFactor : 1.0);
+        double seconds = 60.0 / (bpm * rate);
+        return double.IsFinite(seconds) && seconds > 0 ? seconds : 0.5;
+    }
+
+    // The knobs as they were left last time. Whether an effect is on is not restored; see FxSettings.
+    private void ApplyFxSettings() {
+        FxSettings fx = Settings.Fx;
+        Effects.Reverb.Size = fx.ReverbSize;
+        Effects.Reverb.Tone = fx.ReverbTone;
+        Effects.Reverb.Mix = fx.ReverbMix;
+        Effects.Delay.Beats = fx.DelayBeats;
+        Effects.Delay.Feedback = fx.DelayFeedback;
+        Effects.Delay.Mix = fx.DelayMix;
+        Effects.Flanger.Beats = fx.FlangerBeats;
+        Effects.Flanger.Resonance = fx.FlangerResonance;
+        Effects.Flanger.Mix = fx.FlangerMix;
+        Effects.Chopper.StepBeats = fx.ChopperStepBeats;
+        Effects.Chopper.Pattern = fx.ChopperPattern;
+    }
+
+    public void ToggleFx(FxUnits unit) {
+        Effects.SetOn(unit, !Effects.IsOn(unit));
+        FxChanged?.Invoke();
     }
 
     // Logged once per failing streak rather than per call: a pitch-bend wheel sends dozens a second.
@@ -1879,6 +1929,7 @@
             UpdateWarp();
             ReleaseIdleJog();
             ApplyPendingBend();
+            if(!MinimalMode) Effects.BeatSeconds = HeardBeatSeconds();
 
             // A braked release finishes on the audio thread; the deck is parked here.
             if(engine != null && engine.ConsumeBrakeCompleted()) {
@@ -2003,6 +2054,7 @@
         lock(livePlayers) livePlayers.Add(this);
 
         SetTempoRange(Program.Settings.Playback.TempoRange);
+        if(!MinimalMode) ApplyFxSettings();
 
         Task.Run(MonitorPlayback);
         Task.Run(MonitorBeats);

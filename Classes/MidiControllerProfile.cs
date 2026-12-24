@@ -98,6 +98,12 @@ namespace Diyokee {
             // the record has been grabbed. JogBend is the one it sends while the plate is free,
             // which is the rim being pushed rather than the record being held.
             public MidiMapping JogBend { get; set; } = new();
+
+            // Switch each of the deck's effects on and off, on press.
+            public MidiMapping FxReverb { get; set; } = new();
+            public MidiMapping FxDelay { get; set; } = new();
+            public MidiMapping FxFlanger { get; set; } = new();
+            public MidiMapping FxChopper { get; set; } = new();
         }
 
         public class KeyboardMapping {

@@ -2,7 +2,7 @@
 @inject IJSRuntime JS
 
 <MouseSupport OnMouseEvent="@HandleMouseEvent">
-    <div class="container" @ondblclick="() => SetValue(initialValue)">
+    <div class="container" @ondblclick="() => SetValue(DefaultValue ?? initialValue)">
         <div class="knob-container @(Enabled ? "" : "disabled")">
             <div class="knob">
                 <div class="range" style="@GetRangeCss()"></div>
@@ -28,6 +28,11 @@
 
     [Parameter]
     public bool RangeFromCenter { get; set; } = true;
+
+    // Where a double-click puts the knob back to. Without it, it is whatever SetInitialValue was
+    // last given - which is the centre for a knob that was never given one.
+    [Parameter]
+    public double? DefaultValue { get; set; }
 
     [CascadingParameter]
     private MouseState mouseState { get; set; } = default!;

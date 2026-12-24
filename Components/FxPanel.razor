@@ -1,0 +1,241 @@
+@using Diyokee
+@using static Diyokee.Settings
+@implements IDisposable
+
+@* A deck's effects, shown above the deck in the main console's FX row. Collapsed it is a strip of
+   four switches, so an effect can still be thrown in without opening anything; expanded it has the
+   knobs too. The audio side is Player.Effects (Classes/Fx/DeckEffects.cs); the knob positions are
+   kept in the deck's settings, PlayerSettings.Fx. *@
+
+@if(Player == null) {
+    <div class="fx-panel"></div>
+} else if(!Expanded) {
+    <div class="fx-panel collapsed" style="--deck-color: @Player.Settings.Color">
+        <div class="fx-strip">
+            @foreach(var (unit, label) in units) {
+                <div class="fx-switch @(Fx.IsOn(unit) ? "on" : "")" @onclick="() => Toggle(unit)">@label</div>
+            }
+        </div>
+    </div>
+} else {
+    <div class="fx-panel expanded" style="--deck-color: @Player.Settings.Color">
+        <div class="fx-unit">
+            @Head(FxUnits.Reverb, "Reverb")
+            <div class="fx-body">
+                <Knob Name="SIZE" Value="@S.ReverbSize" DefaultValue="0.6" RangeFromCenter="false" ValueChanged="v => Set(() => { S.ReverbSize = v; Fx.Reverb.Size = v; })" />
+                <Knob Name="TONE" Value="@S.ReverbTone" DefaultValue="0.5" ValueChanged="v => Set(() => { S.ReverbTone = v; Fx.Reverb.Tone = v; })" />
+                <Knob Name="MIX" Value="@S.ReverbMix" DefaultValue="0.35" RangeFromCenter="false" ValueChanged="v => Set(() => { S.ReverbMix = v; Fx.Reverb.Mix = v; })" />
+            </div>
+        </div>
+
+        <div class="fx-unit">
+            @Head(FxUnits.Delay, "Delay")
+            <div class="fx-body">
+                @Stepper("TIME", S.DelayBeats, d => StepDelay(d), "Echo time, in beats")
+                <Knob Name="FDBK" Value="@S.DelayFeedback" DefaultValue="0.45" RangeFromCenter="false" ValueChanged="v => Set(() => { S.DelayFeedback = v; Fx.Delay.Feedback = v; })" />
+                <Knob Name="MIX" Value="@S.DelayMix" DefaultValue="0.4" RangeFromCenter="false" ValueChanged="v => Set(() => { S.DelayMix = v; Fx.Delay.Mix = v; })" />
+            </div>
+        </div>
+
+        <div class="fx-unit">
+            @Head(FxUnits.Flanger, "Flanger")
+            <div class="fx-body">
+                @Stepper("RATE", S.FlangerBeats, d => StepFlanger(d), "One full sweep, in beats")
+                <Knob Name="RES" Value="@S.FlangerResonance" DefaultValue="0.5" RangeFromCenter="false" ValueChanged="v => Set(() => { S.FlangerResonance = v; Fx.Flanger.Resonance = v; })" />
+                <Knob Name="MIX" Value="@S.FlangerMix" DefaultValue="0.7" RangeFromCenter="false" ValueChanged="v => Set(() => { S.FlangerMix = v; Fx.Flanger.Mix = v; })" />
+            </div>
+        </div>
+
+        <div class="fx-unit chopper">
+            @Head(FxUnits.Chopper, "Chopper")
+            <div class="fx-body">
+                <div class="chop-grid" title="Each column is a step; light the slice it should play. An empty column is silent.">
+                    @{
+                        int[] pattern = Chopper.Normalise(S.ChopperPattern);
+                        int playing = Fx.Chopper.CurrentStep;
+                    }
+                    @for(int c = 0; c < Chopper.Steps; c++) {
+                        int col = c;
+                        <div class="chop-col @(col % 4 == 0 ? "bar-start" : "") @(col == playing ? "playing" : "") @(pattern[col] == Chopper.Mute ? "muted" : "")">
+                            @for(int r = 0; r < Chopper.Steps; r++) {
+                                int row = r;
+                                <div class="chop-cell @(pattern[col] == row ? "lit" : "") @(row == col ? "diagonal" : "")"
+                                     @onclick="() => ToggleCell(col, row)"></div>
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="chop-side">
+                    @Stepper("STEP", S.ChopperStepBeats, d => StepChopper(d), "Length of one step, in beats")
+                    <select class="fx-select" @key="presetKey" @onchange="ApplyPreset" title="Load a pattern">
+                        <option value="" selected disabled hidden>Pattern</option>
+                        @foreach(var preset in presets) {
+                            <option value="@preset.Name">@preset.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Player? Player { get; set; }
+    [Parameter] public bool Expanded { get; set; }
+
+    private DeckEffects Fx => Player!.Effects;
+    private FxSettings S => Player!.Settings.Fx;
+
+    private static readonly (FxUnits Unit, string Label)[] units = [
+        (FxUnits.Reverb, "Reverb"),
+        (FxUnits.Delay, "Delay"),
+        (FxUnits.Flanger, "Flanger"),
+        (FxUnits.Chopper, "Chopper")
+    ];
+
+    // Starting points for the chopper, written for its 8 steps. Mute is -1.
+    private static readonly (string Name, Func<int[]> Pattern)[] presets = [
+        ("Straight", Chopper.Straight),
+        ("Reverse", () => [7, 6, 5, 4, 3, 2, 1, 0]),
+        ("Repeat bar", () => [0, 1, 2, 3, 0, 1, 2, 3]),
+        ("Stutter", () => [0, 0, 2, 2, 4, 4, 6, 6]),
+        ("Hold", () => [0, 0, 0, 0, 0, 0, 0, 0]),
+        ("Swap", () => [1, 0, 3, 2, 5, 4, 7, 6]),
+        ("Gate", () => [0, -1, 2, -1, 4, -1, 6, -1]),
+        ("Random", RandomPattern),
+    ];
+
+    // Re-creates the preset picker after each pick, so it goes back to reading "Pattern" and the
+    // same preset can be picked twice in a row - a select only reports a CHANGE of value.
+    private int presetKey;
+
+    private RenderFragment Head(FxUnits unit, string label) => __builder => {
+        <div class="fx-head @(Fx.IsOn(unit) ? "on" : "")" @onclick="() => Toggle(unit)" title="Switch @label.ToLowerInvariant() on or off">
+            <span class="fx-led"></span>
+            <span>@label</span>
+        </div>
+    };
+
+    private RenderFragment Stepper(string name, double beats, Action<int> step, string title) => __builder => {
+        <div class="fx-stepper" title="@title">
+            <div class="fx-step-value">
+                <button @onclick="() => step(-1)"><i class="fa-solid fa-caret-left"></i></button>
+                <span>@BeatLabel(beats)</span>
+                <button @onclick="() => step(+1)"><i class="fa-solid fa-caret-right"></i></button>
+            </div>
+            <div class="fx-name">@name</div>
+        </div>
+    };
+
+    private static string BeatLabel(double beats) => beats switch {
+        0.125 => "1/8",
+        0.25 => "1/4",
+        0.375 => "3/8",
+        0.5 => "1/2",
+        0.75 => "3/4",
+        _ => beats.ToString("0.##")
+    };
+
+    private void Toggle(FxUnits unit) {
+        Player?.ToggleFx(unit);
+    }
+
+    private void Set(Action apply) {
+        if(Player != null) apply();
+    }
+
+    // Moves to the neighbouring choice. A value that is not one of the choices - a hand-edited
+    // settings file - starts from the nearest one.
+    private static double Step(double[] choices, double current, int direction) {
+        int at = 0;
+        for(int i = 1; i < choices.Length; i++) {
+            if(Math.Abs(choices[i] - current) < Math.Abs(choices[at] - current)) at = i;
+        }
+        return choices[Math.Clamp(at + direction, 0, choices.Length - 1)];
+    }
+
+    private void StepDelay(int direction) {
+        S.DelayBeats = Step(Delay.BeatChoices, S.DelayBeats, direction);
+        Fx.Delay.Beats = S.DelayBeats;
+    }
+
+    private void StepFlanger(int direction) {
+        S.FlangerBeats = Step(Flanger.BeatChoices, S.FlangerBeats, direction);
+        Fx.Flanger.Beats = S.FlangerBeats;
+    }
+
+    private void StepChopper(int direction) {
+        S.ChopperStepBeats = Step(Chopper.StepChoices, S.ChopperStepBeats, direction);
+        Fx.Chopper.StepBeats = S.ChopperStepBeats;
+    }
+
+    private void ToggleCell(int col, int row) {
+        int[] pattern = Chopper.Normalise(S.ChopperPattern);
+        pattern[col] = pattern[col] == row ? Chopper.Mute : row;
+        SetPattern(pattern);
+    }
+
+    private void SetPattern(int[] pattern) {
+        S.ChopperPattern = pattern;
+        Fx.Chopper.Pattern = pattern;
+    }
+
+    private void ApplyPreset(ChangeEventArgs e) {
+        var preset = presets.FirstOrDefault(p => p.Name == e.Value?.ToString());
+        if(preset.Pattern != null) SetPattern(preset.Pattern());
+        presetKey++;
+    }
+
+    // Any slice in any step, with a little silence. Not a shuffle: repeats are half of what makes
+    // a chopped pattern sound like one.
+    private static int[] RandomPattern() {
+        int[] pattern = new int[Chopper.Steps];
+        for(int k = 0; k < pattern.Length; k++) {
+            pattern[k] = Random.Shared.NextDouble() < 0.1 ? Chopper.Mute : Random.Shared.Next(Chopper.Steps);
+        }
+        return pattern;
+    }
+
+    // ---------------------------------------------------------------- refresh
+
+    // Switches thrown from a MIDI controller arrive through the Player, not through this panel.
+    private Player? subscribed;
+
+    protected override void OnParametersSet() {
+        if(subscribed == Player) return;
+        if(subscribed != null) subscribed.FxChanged -= OnFxChanged;
+        subscribed = Player;
+        if(subscribed != null) subscribed.FxChanged += OnFxChanged;
+    }
+
+    private void OnFxChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // The chopper's running step is lit in the grid. It moves on the audio thread, so it is polled:
+    // a re-render only when it has actually moved, which at 120 BPM is twice a second.
+    private readonly CancellationTokenSource stop = new();
+    private int shownStep = -1;
+
+    protected override void OnInitialized() {
+        _ = WatchChopper();
+    }
+
+    private async Task WatchChopper() {
+        using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(40));
+        try {
+            while(await timer.WaitForNextTickAsync(stop.Token)) {
+                if(Player == null || !Expanded) continue;
+                int step = Player.Effects.Chopper.CurrentStep;
+                if(step == shownStep) continue;
+                shownStep = step;
+                await InvokeAsync(StateHasChanged);
+            }
+        } catch(OperationCanceledException) {
+        } catch(ObjectDisposedException) {
+        }
+    }
+
+    public void Dispose() {
+        stop.Cancel();
+        if(subscribed != null) subscribed.FxChanged -= OnFxChanged;
+    }
+}
