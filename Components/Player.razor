@@ -1262,10 +1262,19 @@
         lock(livePlayers) livePlayers.Remove(this);
     }
 
+    // Logged once per failing streak rather than per call: a pitch-bend wheel sends dozens a second.
+    private bool pitchFailing;
+
     public void SetPitch(double semiTones) {
         pitch.fSemitones = (float)semiTones;
         if(pitchHandle == 0) return;
-        Bass.BASS_FXSetParameters(pitchHandle, pitch);
+        // Not BASS.NET's own overload: it sends the Windows layout everywhere. See PitchShiftParams.
+        if(PitchShiftParams.Set(pitchHandle, pitch)) {
+            pitchFailing = false;
+        } else if(!pitchFailing) {
+            pitchFailing = true;
+            Program.Logger.LogError($"Pitch shift rejected by BASS_FX: {Bass.BASS_ErrorGetCode()}");
+        }
     }
 
     public void SetGain(float value) {
