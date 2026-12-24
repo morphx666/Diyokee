@@ -65,6 +65,16 @@ public sealed class Delay {
     // Still has something to do: switched on, or repeats still ringing after being switched off.
     public bool IsActive => enabled || (Volatile.Read(ref state)?.Tail ?? false);
 
+    // Something is still audible in the line, switched on or not - judged on the same span as the
+    // tail, for the same reason. A deck that stops feeds the effects silence (DeckEffects'
+    // tail stream), and this is what says when there is no longer anything to hear.
+    public bool IsRinging {
+        get {
+            State? s = Volatile.Read(ref state);
+            return s != null && s.QuietFrames < s.Length + 64;
+        }
+    }
+
     private sealed class State {
         public readonly int SampleRate;
         public readonly int Channels;
@@ -78,7 +88,7 @@ public sealed class Delay {
         public float Send;
         public float DryGain = 1;
         public float WetGain;
-        public long QuietFrames;
+        public long QuietFrames = long.MaxValue / 2;   // a new line has had nothing in it
         public bool Tail;
 
         public State(int sampleRate, int channels) {

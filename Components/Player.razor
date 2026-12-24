@@ -1,4 +1,4 @@
-﻿@using Diyokee
+@using Diyokee
 @using Diyokee.MediaProviders
 @using System.Runtime.InteropServices
 @using Newtonsoft.Json
@@ -170,6 +170,11 @@
     [JsonProperty] private int masterSplitterHandle = 0;
     [JsonProperty] private int gainHandle = 0;
     [JsonProperty] private int pitchHandle = 0;
+
+    // The effects' tail stream split into the same outputs, parallel to splitterStreams and given
+    // the same matrices. Playing only while the deck is stopped and a delay or reverb is still
+    // ringing; see DeckEffects. Empty in MinimalMode, which has no effects.
+    [JsonIgnore] private List<int> tailSplitters = [];
 
     // The volume fader, applied on the engine's stream instead of in the mixer matrix. Only built
     // for a deck carrying a metronome, so the click can be added after the fader and keep a level
@@ -384,7 +389,7 @@
             // straight from silence to whatever the deck was left sitting on. Ask the engine to
             // fade in, since nothing downstream will.
             engine.FadeInFromSilence();
-            splitterStreams.ForEach(h => BassMix.BASS_Mixer_ChannelPlay(h));
+            PlayOutputs();
         }
 
         gestureOffsetSeconds = 0;
@@ -700,7 +705,7 @@
     public void Play(bool autoSync) {
         if(masterSplitterHandle == 0) return;
         if(IsPlaying) {
-            splitterStreams.ForEach(h => BassMix.BASS_Mixer_ChannelPause(h));
+            PauseOutputs();
             IsPlaying = false;
         } else if(waitingForSync) {
             waitingForSync = false;        // a second click abandons the wait rather than stacking one
@@ -714,12 +719,45 @@
             if(autoSync && (OtherPlayer?.IsPlaying ?? false)) {
                 StartSynced();
             } else {
-                splitterStreams.ForEach(h => BassMix.BASS_Mixer_ChannelPlay(h));
+                PlayOutputs();
                 IsPlaying = true;
             }
         }
 
         SavePlayerState();
+    }
+
+    // Starts and stops the deck in the mixers. Everything that plays or pauses the splitters goes
+    // through these two, because the effects have to change hands at the same moment: a deck that
+    // stops while a delay or reverb is ringing hands them to the tail stream, so the repeats die
+    // away instead of being cut off (and then coming back stale on the next play), and a deck that
+    // starts takes them back first, so the two never run the same effect at once.
+    private void PlayOutputs() {
+        StopTail();
+        splitterStreams.ForEach(h => BassMix.BASS_Mixer_ChannelPlay(h));
+    }
+
+    private void PauseOutputs() {
+        splitterStreams.ForEach(h => BassMix.BASS_Mixer_ChannelPause(h));
+
+        // A cue or a stop on a deck that is already stopped must not restart a tail that is
+        // already ringing: the reset in PlayTail would drop a block of it.
+        if(!MinimalMode && !Effects.IsTailing && Effects.StartTail()) PlayTail();
+    }
+
+    private void PlayTail() {
+        // Drops anything a tail splitter still holds from the last tail. With a main and a monitor
+        // output the two mixers do not consume in lockstep, and the slower one would otherwise
+        // open with a scrap of an echo from minutes ago.
+        int source = Effects.TailStream;
+        if(source == 0 || tailSplitters.Count == 0) return;
+        BassMix.BASS_Split_StreamReset(source);
+        tailSplitters.ForEach(h => BassMix.BASS_Mixer_ChannelPlay(h));
+    }
+
+    private void StopTail() {
+        Effects.StopTail();
+        tailSplitters.ForEach(h => BassMix.BASS_Mixer_ChannelPause(h));
     }
 
     // Waits for the other deck to reach a beat of the same index, then drops in on it.
@@ -739,7 +777,7 @@
                     if(!OtherPlayer.InBeat || OtherPlayer.InBeatIndex != InBeatIndex) continue;
 
                     SeekSeconds(PositionSeconds + secondsPerBeat / 10);
-                    splitterStreams.ForEach(h => BassMix.BASS_Mixer_ChannelPlay(h));
+                    PlayOutputs();
                     IsPlaying = true;
 
                     // This runs off the renderer, so it has to ask for its own re-render. Without
@@ -757,7 +795,7 @@
     public void Stop(bool resetToCuePoint) {
         if(masterSplitterHandle == 0) return;
 
-        splitterStreams.ForEach(h => BassMix.BASS_Mixer_ChannelPause(h));
+        PauseOutputs();
         SeekSeconds(resetToCuePoint ? cuePoint : 0);
         IsPlaying = false;
 
@@ -968,12 +1006,10 @@
     // track load; doing it in order both fixes that and keeps the engine's stream from being
     // freed twice.
     private void FreeStreams() {
-        // The splitters carry BASS_STREAM_AUTOFREE, so unplugging them from the mixer frees them.
-        // Freeing them here as well would risk hitting a handle BASS has already recycled.
-        List<int> released = splitterStreams;
-        splitterStreams = [];        // published by assignment; see CreateSplitters
-        masterSplitterHandle = 0;
-        foreach(int h in released) BassMix.BASS_Mixer_ChannelRemove(h);
+        RemoveSplitters();
+
+        // After the tail splitters are gone: this frees the tail stream they were reading.
+        Effects.Detach();
 
         if(tempoHandle != 0) {
             Bass.BASS_StreamFree(tempoHandle);
@@ -1185,10 +1221,42 @@
 
         splitterStreams = splitters;
         masterSplitterHandle = splitters[0];
+        tailSplitters = CreateTailSplitters();
 
         SetAudioMatrixVolume();
 
         return (BASSError.BASS_OK, "");
+    }
+
+    // One tail splitter per output, beside the deck's, paused until a tail needs them. A failure
+    // here costs the tails and nothing else, so it is logged rather than failing the deck - and it
+    // drops all of them, since the list is only usable while it stays parallel to splitterStreams.
+    private List<int> CreateTailSplitters() {
+        int source = Effects.TailStream;
+        if(MinimalMode || source == 0) return [];
+
+        List<int> splitters = [];
+        foreach(var mixHandle in Program.BassMixHandles) {
+            int h = BassMix.BASS_Split_StreamCreate(source, BASSFlag.BASS_STREAM_DECODE, null);
+            bool ok = h != 0;
+            if(ok) {
+                splitters.Add(h);
+                ok = BassMix.BASS_Mixer_StreamAddChannel(mixHandle.Handle, h, BASSFlag.BASS_MIXER_CHAN_PAUSE
+                                                                              | BASSFlag.BASS_MIXER_CHAN_NORAMPIN
+                                                                              | BASSFlag.BASS_STREAM_AUTOFREE
+                                                                              | BASSFlag.BASS_MIXER_CHAN_MATRIX)
+                     && BassMix.BASS_Mixer_ChannelSetMatrix(h, GetSpeakersMatrix(mixHandle.DeviceIndex));
+            }
+
+            if(!ok) {
+                Program.Logger.LogError($"Could not route the effects' tail: {Bass.BASS_ErrorGetCode()}");
+                foreach(int s in splitters) {
+                    if(!BassMix.BASS_Mixer_ChannelRemove(s)) Bass.BASS_StreamFree(s);
+                }
+                return [];
+            }
+        }
+        return splitters;
     }
 
     // ---------------------------------------------------------------- live audio matrix
@@ -1246,12 +1314,21 @@
         heldIsPlaying = IsPlaying;
         heldPosition = PositionSeconds;
 
+        RemoveSplitters();
+    }
+
+    // Unplugs the deck's and the tail's splitters from every mixer. They carry BASS_STREAM_AUTOFREE,
+    // so unplugging them frees them; freeing them here as well would risk hitting a handle BASS has
+    // already recycled.
+    private void RemoveSplitters() {
         List<int> released = splitterStreams;
+        List<int> releasedTail = tailSplitters;
         splitterStreams = [];        // published by assignment; see CreateSplitters
+        tailSplitters = [];
         masterSplitterHandle = 0;    // readers already bail on 0, which a freed handle would not do
 
-        // The splitters carry BASS_STREAM_AUTOFREE, so unplugging them frees them - as in FreeStreams.
         foreach(int h in released) BassMix.BASS_Mixer_ChannelRemove(h);
+        foreach(int h in releasedTail) BassMix.BASS_Mixer_ChannelRemove(h);
     }
 
     private void RebuildOutputs() {
@@ -1269,7 +1346,11 @@
         // a correction around. It also flushes the chain, so the new routing is heard immediately.
         SeekSeconds(heldPosition);
 
-        if(heldIsPlaying) splitterStreams.ForEach(h => BassMix.BASS_Mixer_ChannelPlay(h));
+        if(heldIsPlaying) {
+            PlayOutputs();
+        } else if(Effects.IsTailing) {
+            PlayTail();              // stopped mid-tail: let it carry on ringing on the new outputs
+        }
     }
 
     public void Dispose() {
@@ -1830,10 +1911,7 @@
             // splitterStreams is parallel to Program.BassMixHandles, which ApplyAudioDeviceChanges
             // keeps in Settings.Audio order. The bound still matters: this runs from the MIDI and
             // monitor threads, which can catch the list mid-rebuild.
-            if(mainDeviceIndex < splitterStreams.Count) {
-                var splitterStream = splitterStreams[mainDeviceIndex];
-                BassMix.BASS_Mixer_ChannelSetMatrix(splitterStream, speakersMatrix);
-            }
+            SetOutputMatrix(mainDeviceIndex, speakersMatrix);
         }
 
         // Monitor devices
@@ -1847,12 +1925,18 @@
             // The offset used to be folded back into the loop variable, which then skipped every
             // other monitor device. Harmless while there was only ever one; not once the matrix
             // can add a second without a restart.
-            int splitterIndex = mainOutputDevicesCount + monitorDeviceIndex;
-            if(splitterIndex < splitterStreams.Count) {
-                var splitterStream = splitterStreams[splitterIndex];
-                BassMix.BASS_Mixer_ChannelSetMatrix(splitterStream, speakersMatrix);
-            }
+            SetOutputMatrix(mainOutputDevicesCount + monitorDeviceIndex, speakersMatrix);
         }
+    }
+
+    // The deck's splitter for one output, and its tail's: a tail is faded and routed exactly as
+    // the deck is, which is what keeps it on the crossfader and off the cue when it should be.
+    private void SetOutputMatrix(int index, float[,] matrix) {
+        // Each list is read once: the MIDI and monitor threads can catch either mid-rebuild.
+        List<int> splitters = splitterStreams;
+        List<int> tails = tailSplitters;
+        if(index < splitters.Count) BassMix.BASS_Mixer_ChannelSetMatrix(splitters[index], matrix);
+        if(index < tails.Count) BassMix.BASS_Mixer_ChannelSetMatrix(tails[index], matrix);
     }
 
     private DSPPROC dspResonantFilter = null!;
@@ -2002,10 +2086,17 @@
 
             // A braked release finishes on the audio thread; the deck is parked here.
             if(engine != null && engine.ConsumeBrakeCompleted()) {
-                splitterStreams.ForEach(h => BassMix.BASS_Mixer_ChannelPause(h));
+                PauseOutputs();
                 IsPlaying = false;
                 scratchFromPaused = false;
                 await InvokeAsync(StateHasChanged);
+            }
+
+            // A tail that has died away stops being pulled through the mixers. Its splitters stay
+            // in place, paused, for the next one. Tested again after collecting it, because a pause
+            // from the MIDI thread may already have started a new tail on them.
+            if(!MinimalMode && Effects.ConsumeTailFinished() && !Effects.IsTailing) {
+                tailSplitters.ForEach(h => BassMix.BASS_Mixer_ChannelPause(h));
             }
 
             if(Bass.BASS_ChannelIsActive(masterSplitterHandle) == BASSActive.BASS_ACTIVE_PLAYING) {

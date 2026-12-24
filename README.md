@@ -25,7 +25,7 @@ The controls are the usual ones. What is worth knowing:
   - **Reset** - undo every grid change.
 - The **FX** button above the decks opens each deck's effects: reverb, delay, flanger and a beat chopper. Closed, the row is just their on/off switches.
   - Delay and flanger times are in beats, and follow the track's grid and the tempo fader.
-  - Switching the delay or reverb off lets the tail ring out rather than cutting it.
+  - Switching the delay or reverb off, or stopping the deck, lets the tail ring out rather than cutting it.
   - The chopper's grid has a column per step: light the beat that step should play, or none for silence. **Pattern** has presets to start from.
   - Double-click a knob to reset it.
   ![image](https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/site/img/fx.webp)
