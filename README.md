@@ -1,7 +1,7 @@
 ﻿# Diyokee
 A work in progress, DJ mixing webapp with streaming support, where the UI runs on your browser.
 
-[![Watch the getting-started video](https://diyokee.com/img/tutorial-poster.webp)](https://diyokee.com/videos/diyokee-intro-01.mp4)
+[![Watch the getting-started video](site/img/console-app.webp)](https://diyokee.com/videos/diyokee-intro-01.mp4)
 
 ## Basic usage
 
