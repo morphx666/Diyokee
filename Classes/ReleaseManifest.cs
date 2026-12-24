@@ -43,12 +43,14 @@ namespace Diyokee {
         }
 
         // False for a commit that says nothing about the app - one whose first phrase is about the
-        // README, or the version bump publish.bat commits - so the change lists, written into the
-        // manifest or shown by Settings > About, leave it out.
-        public static bool IsAppChange(string phrase) {
-            return !phrase.Contains("README", StringComparison.OrdinalIgnoreCase)
-                && !phrase.StartsWith("Bump version to ", StringComparison.Ordinal);
-        }
+        // README, the website, the license, the docs or repo housekeeping, a version or dependency
+        // bump, or a merge - so the change lists, written into the manifest or shown by
+        // Settings > About, leave it out. Whole words only: "site" must not catch "composite".
+        public static bool IsAppChange(string phrase) => !NotAppChange.IsMatch(phrase);
+
+        private static readonly System.Text.RegularExpressions.Regex NotAppChange = new(
+            @"\b(readme|web\s*sites?|sites?|sitemap|bump(s|ed)?|merg(e|es|ed|ing)|license|claude\.md|gitignore|known[\s-]issues?|source\s*maps?|hero|screenshots?)\b",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled);
 
         public static async Task<ReleaseManifest?> FetchAsync(HttpClient http, CancellationToken cancellationToken = default) {
             // The query string defeats any cache between here and the server: a stale answer is

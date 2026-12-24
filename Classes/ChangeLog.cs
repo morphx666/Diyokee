@@ -33,8 +33,8 @@ namespace Diyokee {
         }
 
         // The first phrase of every commit after `from` up to and including `to`, newest first,
-        // without merges or README-only commits; an empty list when there is nothing else. Null when
-        // GitHub cannot say.
+        // without merges or commits that say nothing about the app (ReleaseManifest.IsAppChange); an
+        // empty list when there is nothing else. Null when GitHub cannot say.
         public static async Task<List<string>?> BetweenAsync(HttpClient http, string from, string to, CancellationToken cancellationToken = default) {
             if(string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to)) return null;
 
