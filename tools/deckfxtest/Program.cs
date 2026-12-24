@@ -30,6 +30,7 @@ internal static class DeckFxTest {
 
     static int failures;
     static string ramp = "";
+    static string tone = "";
     static BeatGrid grid = null!;
 
     static void Check(string what, bool ok, string detail = "") {
@@ -41,6 +42,8 @@ internal static class DeckFxTest {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
         ramp = Path.Combine(AppContext.BaseDirectory, "ramp.wav");
         WriteRamp(ramp);
+        tone = Path.Combine(AppContext.BaseDirectory, "tone.wav");
+        WriteTone(tone);
 
         Bass.BASS_Init(0, RATE, BASSInit.BASS_DEVICE_DEFAULT, IntPtr.Zero);
         BassFx.BASS_FX_GetVersion();
@@ -105,6 +108,10 @@ internal static class DeckFxTest {
         }
         Check("delay on: the output is the track plus itself half a beat earlier", worst < 1e-5, $"worst {worst:E1}");
 
+        // ------------------------------------------------------------------ 5
+        Console.WriteLine("\n[5] The tail stream: a stopped deck's delay rings out instead of being cut");
+        TailChecks(tempoDry, delay);
+
         Console.WriteLine(failures == 0 ? "\nALL CHECKS PASSED" : $"\n{failures} CHECK(S) FAILED");
         return failures == 0 ? 0 : 1;
     }
@@ -141,6 +148,155 @@ internal static class DeckFxTest {
         }
 
         return (compared, wrong, first);
+    }
+
+    // ---------------------------------------------------------------- tail
+
+    // Plays the deck through a delay for two seconds, "pauses" it as the Player does - stops pulling
+    // the tempo stream and calls StartTail - and then pulls the tail stream instead, as the tail
+    // splitters would. With no feedback the tail is exactly the last half beat the deck played,
+    // once, and then nothing.
+    static void TailChecks(float[] tempoDry, int delay) {
+        const int Played = RATE * 2;
+
+        // Nothing has gone through the delay yet, so there is nothing to ring.
+        {
+            var (_, _, fx, cleanup) = Deck();
+            fx.Delay.Enabled = true;
+            Check("a deck stopped before it played starts no tail", !fx.StartTail());
+            cleanup();
+        }
+
+        // A flanger's line is milliseconds long: stopping with only the flanger on just stops.
+        {
+            var (_, tempo, fx, cleanup) = Deck();
+            fx.Flanger.Enabled = true;
+            Pull(tempo, RATE);
+            Check("with only the flanger on, stopping starts no tail", !fx.StartTail());
+            cleanup();
+        }
+
+        {
+            var (_, tempo, fx, cleanup) = Deck();
+            fx.Delay.Beats = 0.5;
+            fx.Delay.Mix = 0.5;
+            fx.Delay.Feedback = 0;
+            fx.BeatSeconds = BeatSeconds;
+            fx.Delay.Enabled = true;
+
+            float[] before = Pull(fx.TailStream, 4096);
+            Check("while the deck plays, the tail stream is silent", before.All(s => s == 0));
+
+            Pull(tempo, Played);
+            Check("stopping with the delay ringing starts a tail", fx.StartTail() && fx.IsTailing);
+
+            float[] tail = Pull(fx.TailStream, delay * 3);
+            double worst = 0;
+            for(int n = 0; n < delay - 64; n++) {
+                worst = Math.Max(worst, Math.Abs(tail[n * CHANS] - tempoDry[(Played + n - delay) * CHANS]));
+            }
+            Check("the tail is the echo of the last half beat played, sample for sample", worst < 1e-5, $"worst {worst:E1}");
+
+            int loud = 0;
+            for(int n = delay + 64; n < tail.Length / CHANS; n++) if(tail[n * CHANS] != 0) loud++;
+            Check("and after it, with no feedback, silence", loud == 0, $"{loud} frames not silent");
+
+            Check("the tail reports itself finished once it has died away", !fx.IsTailing && fx.ConsumeTailFinished() && !fx.ConsumeTailFinished());
+            cleanup();
+        }
+
+        // The tone from here on: the ramp is nearly DC, which the delay's feedback high-pass removes,
+        // and its channels cancel in the reverb's mono send.
+        {
+            var (_, tempo, fx, cleanup) = Deck(tone);
+            fx.Delay.Beats = 0.5;
+            fx.Delay.Mix = 0.5;
+            fx.Delay.Feedback = 0.7;
+            fx.BeatSeconds = BeatSeconds;
+            fx.Delay.Enabled = true;
+
+            Pull(tempo, Played);
+            fx.StartTail();
+
+            // Repeats one, two and three are each the last one again, darker and quieter.
+            float[] tail = Pull(fx.TailStream, delay * 4);
+            double[] peaks = [.. Enumerable.Range(0, 4).Select(k => Peak(tail, k * delay + 64, (k + 1) * delay - 64))];
+            Check("with feedback, the repeats keep coming and fade", peaks[1] > 0 && peaks[1] < peaks[0] && peaks[2] < peaks[1] && peaks[3] < peaks[2],
+                  string.Join(" > ", peaks.Select(p => p.ToString("F3"))));
+
+            // Pressing play mid-tail hands the effects back: the tail goes quiet at once and the
+            // deck carries on from the same delay line.
+            fx.StopTail();
+            float[] after = Pull(fx.TailStream, 4096);
+            Check("pressing play mid-tail silences the tail stream at once", after.All(s => s == 0) && !fx.IsTailing);
+            Check("nothing is reported finished for a tail that was handed back", !fx.ConsumeTailFinished());
+
+            float[] resumed = Pull(tempo, delay);
+            double echo = Peak(resumed, 0, delay);
+            Check("and the deck picks the repeats up where the tail left them", echo > 0, $"peak {echo:F3}");
+            cleanup();
+        }
+
+        {
+            var (_, tempo, fx, cleanup) = Deck(tone);
+            fx.Reverb.Size = 0.8;
+            fx.Reverb.Mix = 0.5;
+            fx.Reverb.Enabled = true;
+
+            Pull(tempo, Played);
+            Check("stopping with the reverb on starts a tail", fx.StartTail());
+
+            float[] tail = Pull(fx.TailStream, RATE / 2);
+            Check("the reverb tail is audible after the stop", Peak(tail, 0, RATE / 10) > 1e-3, $"peak {Peak(tail, 0, RATE / 10):E1}");
+
+            // It has to end by itself; a reverb on silence decays to nothing.
+            int pulled = 0;
+            while(fx.IsTailing && pulled < RATE * 60) {
+                Pull(fx.TailStream, 4096);
+                pulled += 4096;
+            }
+            Check("and dies away by itself", !fx.IsTailing && fx.ConsumeTailFinished(), $"after {pulled / (double)RATE:F1}s");
+            cleanup();
+        }
+    }
+
+    static double Peak(float[] data, int fromFrame, int toFrame) {
+        double peak = 0;
+        for(int n = Math.Max(0, fromFrame); n < Math.Min(toFrame, data.Length / CHANS); n++) peak = Math.Max(peak, Math.Abs(data[n * CHANS]));
+        return peak;
+    }
+
+    static float[] Pull(int handle, int frames) {
+        float[] buf = new float[frames * CHANS];
+        int got = 0;
+        while(got < buf.Length) {
+            float[] block = new float[Math.Min(4096 * CHANS, buf.Length - got)];
+            int n = Bass.BASS_ChannelGetData(handle, block, block.Length * sizeof(float));
+            if(n <= 0) break;
+            Array.Copy(block, 0, buf, got, n / sizeof(float));
+            got += n / sizeof(float);
+        }
+        return buf;
+    }
+
+    // A deck's chain as Player.CreateStreams builds it, effects attached, nothing pulled yet.
+    static (ScratchEngine Engine, int Tempo, DeckEffects Fx, Action Cleanup) Deck(string? file = null) {
+        int source = Bass.BASS_StreamCreateFile(file ?? ramp, 0, 0, BASSFlag.BASS_STREAM_DECODE
+                                                    | BASSFlag.BASS_SAMPLE_FLOAT
+                                                    | BASSFlag.BASS_STREAM_PRESCAN);
+        ScratchEngine engine = new(source, RATE, CHANS, new Loop());
+        int tempo = BassFx.BASS_FX_TempoCreate(engine.StreamHandle, BASSFlag.BASS_STREAM_DECODE | BASSFlag.BASS_FX_TEMPO_ALGO_SHANNON);
+        Bass.BASS_ChannelSetAttribute(tempo, BASSAttribute.BASS_ATTRIB_TEMPO, 0f);
+
+        DeckEffects fx = new();
+        fx.Attach(tempo, engine.StreamHandle, engine, () => grid, RATE, CHANS);
+
+        return (engine, tempo, fx, () => {
+            fx.Detach();
+            Bass.BASS_StreamFree(tempo);
+            engine.Dispose();
+            Bass.BASS_StreamFree(source);
+        });
     }
 
     // ---------------------------------------------------------------- rendering
@@ -188,6 +344,22 @@ internal static class DeckFxTest {
         GC.KeepAlive(fx);
 
         return all[..(int)(got * CHANS)];
+    }
+
+    // 32-bit float stereo, 440Hz at half scale, the same on both channels.
+    static void WriteTone(string path) {
+        int frames = RATE * SECONDS;
+        int data = frames * CHANS * 4;
+        using BinaryWriter w = new(File.Create(path));
+        w.Write("RIFF"u8); w.Write(36 + data);
+        w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)3); w.Write((short)CHANS);
+        w.Write(RATE); w.Write(RATE * CHANS * 4); w.Write((short)(CHANS * 4)); w.Write((short)32);
+        w.Write("data"u8); w.Write(data);
+        for(int f = 0; f < frames; f++) {
+            float v = (float)(0.5 * Math.Sin(2 * Math.PI * 440 * f / RATE));
+            w.Write(v);
+            w.Write(v);
+        }
     }
 
     // 32-bit float stereo; each frame holds its own number, right channel negated.
