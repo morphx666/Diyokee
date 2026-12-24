@@ -609,6 +609,20 @@
                 case "JumpSizeDecrease":
                     PlayerAction(targetPlayer.JumpSizeDecrease);
                     return;
+                case "JumpForward":
+                    PlayerAction(targetPlayer.JumpForward);
+                    return;
+                case "JumpBackward":
+                    PlayerAction(targetPlayer.JumpBackward);
+                    return;
+                // Held, not pressed: like the on-screen SYNC arrows, the tempo goes back to where
+                // it was when the button is let go, so the release has to get through too.
+                case "TempoUp":
+                    InvokeAsync(() => targetPlayer.TempoNudge(+1, velocity > 0));
+                    return;
+                case "TempoDown":
+                    InvokeAsync(() => targetPlayer.TempoNudge(-1, velocity > 0));
+                    return;
                 case "SnapToBeatMarker":
                     PlayerAction(targetPlayer.SnapToClosestBeatMarker);
                     return;
