@@ -883,38 +883,39 @@
         }
     }
 
-    private void SlowDown(MouseEventArgs e) {
-        if(e.Button == 0) {
-            currentTempoValue = faderTempo!.Value;
-            faderTempo?.SetValue(faderTempo.Value + 0.1, true);
-        }
+    private async Task SlowDown(MouseEventArgs e) {
+        if(e.Button != 0 || faderTempo == null) return;
+        currentTempoValue = faderTempo.Value;
+        await faderTempo.SetValue(faderTempo.Value + 0.1, true);
     }
 
-    private void SpeedUp(MouseEventArgs e) {
-        if(e.Button == 0) {
-            currentTempoValue = faderTempo!.Value;
-            faderTempo?.SetValue(faderTempo.Value - 0.1, true);
-        }
+    private async Task SpeedUp(MouseEventArgs e) {
+        if(e.Button != 0 || faderTempo == null) return;
+        currentTempoValue = faderTempo.Value;
+        await faderTempo.SetValue(faderTempo.Value - 0.1, true);
     }
 
-    private void ResetTempo(MouseEventArgs e) {
-        if(e.Button == 0) faderTempo?.SetValue(currentTempoValue, true);
+    private async Task ResetTempo(MouseEventArgs e) {
+        if(e.Button != 0 || faderTempo == null) return;
+        await faderTempo.SetValue(currentTempoValue, true);
     }
 
     // The SYNC arrows for a controller. A release with no press before it is ignored, and so is a
-    // second press while one is held: either would store or restore the wrong tempo.
+    // second press while one is held: either would store or restore the wrong tempo. The guard and
+    // the saved tempo are both settled before the first await, so a release that arrives while the
+    // press is still awaiting finds them right.
     private int tempoNudge = 0;
-    public void TempoNudge(int direction, bool pressed) {
+    public async Task TempoNudge(int direction, bool pressed) {
         if(faderTempo == null) return;
 
         if(pressed) {
             if(tempoNudge != 0) return;
             tempoNudge = direction;
             currentTempoValue = faderTempo.Value;
-            faderTempo.SetValue(faderTempo.Value - direction * 0.1, true);
+            await faderTempo.SetValue(faderTempo.Value - direction * 0.1, true);
         } else if(tempoNudge == direction) {
             tempoNudge = 0;
-            faderTempo.SetValue(currentTempoValue, true);
+            await faderTempo.SetValue(currentTempoValue, true);
         }
     }
 

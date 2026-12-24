@@ -3,7 +3,6 @@
 Nothing here is a surprise to us - this is the list we work from. If you hit something that is
 not on it, please open an issue.
 
-- Pitch/key adjustments don't seem to work on platforms other than Windows
 - Accessing shared folders from Linux/macOS appears to be broken - you can still manually type/paste the folder path, but the file browser is lacking support to detect such sources
 - The stream encoder is skipped on Apple Silicon, so there is no stream on those Macs
 - A fancy screen for remote connections to the stream
