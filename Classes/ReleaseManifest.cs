@@ -21,15 +21,26 @@ namespace Diyokee {
         [JsonProperty("date")]
         public string Date { get; set; } = "";
 
-        // The commit the release was built from. The next release lists the commits after it.
+        // The commit the release was built from. The app compares its own against it, on GitHub, to
+        // list everything it is missing (ChangeLog); the next release lists the commits after it.
         [JsonProperty("commit")]
         public string Commit { get; set; } = "";
 
-        // The first phrase of each commit in the release, newest first.
+        // The first phrase of each commit since the release before, newest first. What the app shows
+        // when GitHub cannot be asked - complete only for a user who is one release behind.
         [JsonProperty("changes")]
         public List<string> Changes { get; set; } = [];
 
         public static string ZipUrl(string runtimeId) => $"{BaseUrl}diyokee-{runtimeId}.zip";
+
+        // A commit message cut down to its subject line, and that to the end of its first sentence.
+        // Shared so the release tool and the app's own change log read commits the same way.
+        public static string FirstPhrase(string message) {
+            string subject = message.Split('\n', 2)[0].Trim();
+            int end = subject.IndexOf(". ", StringComparison.Ordinal);
+            string phrase = end < 0 ? subject : subject[..end];
+            return phrase.TrimEnd('.', ' ');
+        }
 
         public static async Task<ReleaseManifest?> FetchAsync(HttpClient http, CancellationToken cancellationToken = default) {
             // The query string defeats any cache between here and the server: a stale answer is

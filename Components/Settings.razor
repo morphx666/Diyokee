@@ -545,11 +545,11 @@
                     @if (updateState == UpdateStates.Available)
                     {
                         <div class="update-details">
-                            @if (latestRelease!.Changes.Count > 0)
+                            @if (updateChanges.Count > 0)
                             {
-                                <div class="update-heading">What's new@(latestRelease.Date.Length > 0 ? $" ({latestRelease.Date})" : "")</div>
+                                <div class="update-heading">@UpdateChangesHeading</div>
                                 <ul>
-                                    @foreach (string change in latestRelease.Changes)
+                                    @foreach (string change in updateChanges)
                                     {
                                         <li>@change</li>
                                     }
@@ -631,6 +631,16 @@
     private ReleaseManifest? latestRelease;
     private string updateError = "";
 
+    // What the update brings: from GitHub, everything between this build's commit and the
+    // release's (updateChangesComplete); failing that, the manifest's own list, which covers only
+    // the latest release.
+    private List<string> updateChanges = [];
+    private bool updateChangesComplete;
+
+    private string UpdateChangesHeading => updateChangesComplete
+        ? "What's new since your version"
+        : $"What's new in {latestRelease!.Version}{(latestRelease.Date.Length > 0 ? $" ({latestRelease.Date})" : "")}";
+
     // The zip for the platform this build was published for; a framework-dependent dev build
     // reports a portable RID, which is still one of these on the platforms that are released.
     private static string? UpdateRuntimeId => ReleaseManifest.RuntimeIds
@@ -647,19 +657,49 @@
     private async Task CheckForUpdate() {
         updateState = UpdateStates.Checking;
         latestRelease = null;
+        updateChanges = [];
+        updateChangesComplete = false;
 
+        ReleaseManifest? release;
         try {
-            latestRelease = await ReleaseManifest.FetchAsync(updateHttp);
-            if(latestRelease is null) {
-                updateError = "no release information was found.";
-                updateState = UpdateStates.Failed;
-            } else {
-                updateState = latestRelease.IsNewerThan(AppVersion) ? UpdateStates.Available : UpdateStates.UpToDate;
-            }
+            release = await ReleaseManifest.FetchAsync(updateHttp);
         } catch(Exception ex) {
             updateError = ex is TaskCanceledException ? "the server did not answer." : ex.Message;
             updateState = UpdateStates.Failed;
             Program.Logger.LogWarning($"Update check failed: {ex.Message}");
+            return;
+        }
+
+        if(release is null) {
+            updateError = "no release information was found.";
+            updateState = UpdateStates.Failed;
+            return;
+        }
+
+        latestRelease = release;
+        if(!release.IsNewerThan(AppVersion)) {
+            updateState = UpdateStates.UpToDate;
+            return;
+        }
+
+        updateChanges = await ChangesSinceRunningBuild(release) ?? release.Changes;
+        updateChangesComplete = updateChanges != release.Changes;
+        updateState = UpdateStates.Available;
+    }
+
+    // Null whenever GitHub cannot give a useful answer, so the manifest's list is shown instead. An
+    // empty answer counts as one of those: the release is a newer version of the same commit, and
+    // its own list at least says what it was released for.
+    private static async Task<List<string>?> ChangesSinceRunningBuild(ReleaseManifest release) {
+        string? running = ChangeLog.RunningCommit;
+        if(running is null || release.Commit.Length == 0) return null;
+
+        try {
+            List<string>? changes = await ChangeLog.BetweenAsync(updateHttp, running, release.Commit);
+            return changes is { Count: > 0 } ? changes : null;
+        } catch(Exception ex) {
+            Program.Logger.LogWarning($"Could not list the changes since this build: {ex.Message}");
+            return null;
         }
     }
 
