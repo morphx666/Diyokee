@@ -404,6 +404,17 @@
                 : midiEvent.param;
     }
 
+    // How hard a button was pressed, with 0 meaning released.
+    //
+    // A note and an ordinary CC both carry it in the high byte. A button sent on one of the CCs
+    // BASS gives its own event type - CC 10 arrives as MIDI_EVENT_PAN, for one - carries it in
+    // param outright, so reading the high byte there gives 0 and every press looks like a release.
+    private static int MidiVelocity(BASS_MIDI_EVENT midiEvent) {
+        return midiEvent.eventtype is BASSMIDIEvent.MIDI_EVENT_NOTE or BASSMIDIEvent.MIDI_EVENT_CONTROL
+                ? (midiEvent.param >> 8) & 0xFF
+                : midiEvent.param;
+    }
+
     // The deck mappings the Track Properties preview can honour. It is a MinimalMode player: a
     // waveform, a volume fader and the four transport buttons, and nothing else. There is no tempo
     // fader, no EQ, no filters and no loop panel, and several of the Player methods behind those
@@ -444,10 +455,10 @@
                 InvokeAsync(() => preview.SetTrackVolume(volume));
                 return;
             case "JogWheelForward":
-                if(mapping.Velocity == velocity) Transport(preview.JogWheelForward);
+                if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) Transport(preview.JogWheelForward);
                 return;
             case "JogWheelBackward":
-                if(mapping.Velocity == velocity) Transport(preview.JogWheelBackward);
+                if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) Transport(preview.JogWheelBackward);
                 return;
 
             // Off the renderer, exactly as on the deck: the platter is a control path and the
@@ -479,7 +490,7 @@
     private void HandleMidiEvent(string propertyName, string section, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, double timestamp) {
         if(!enableMidiEvents) return;
 
-        int velocity = (midiEvent.param >> 8) & 0xFF;
+        int velocity = MidiVelocity(midiEvent);
 
         if(section == "general") {
             switch(propertyName) {
