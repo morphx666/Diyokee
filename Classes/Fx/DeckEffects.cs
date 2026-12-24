@@ -11,6 +11,25 @@ public enum FxUnits {
     Chopper
 }
 
+// The continuous controls, 0..1. Set through Player.SetFxKnob, from the panel and from MIDI alike.
+public enum FxKnobs {
+    ReverbSize,
+    ReverbTone,
+    ReverbMix,
+    DelayFeedback,
+    DelayMix,
+    FlangerResonance,
+    FlangerMix
+}
+
+// The lengths that are picked from a short list of beat values rather than turned. Set through
+// Player.StepFx and Player.SetFxStepperAt.
+public enum FxSteppers {
+    DelayTime,
+    FlangerRate,
+    ChopperStep
+}
+
 // A deck's effects, and where they sit in its BASS chain. Two hooks, because the effects need two
 // different things from the chain:
 //

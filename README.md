@@ -23,8 +23,17 @@ The controls are the usual ones. What is worth knowing:
   - **Edit** - drag any beat line onto the audio it belongs on. Hover a beat and click **+** to pin it as a reference; nothing before a reference can move.
   - **Auto** - measures the track and corrects the grid for you, including the BPM if that was the error. It leaves the track alone when it cannot follow it.
   - **Reset** - undo every grid change.
+- The **FX** button above the decks opens each deck's effects: reverb, delay, flanger and a beat chopper. Closed, the row is just their on/off switches.
+  - Delay and flanger times are in beats, and follow the track's grid and the tempo fader.
+  - Switching the delay or reverb off lets the tail ring out rather than cutting it.
+  - The chopper's grid has a column per step: light the beat that step should play, or none for silence. **Pattern** has presets to start from.
+  - Double-click a knob to reset it.
+  ![image](https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/site/img/fx.webp)
 - MIDI controllers are configured under Settings > MIDI: pick the device, then build a profile for it.
-  ![image](https://github.com/user-attachments/assets/7c2dbdbd-50ed-4b91-b639-5a5c2206ab96)
+  - Click a control's cell and move or press it on the controller to learn it; hover a learned cell and click its **×** to clear it.
+  - Deck actions have a column per deck. Search, or show only what is **Unmapped**, to work through a new controller.
+  - Every effect switch and knob can be mapped. The beat lengths (delay time, flanger rate, chopper step) take a knob, an endless encoder or a button.
+  ![image](https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/site/img/midi.webp)
 
 ## Notable missing features and known bugs
 

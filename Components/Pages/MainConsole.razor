@@ -731,6 +731,34 @@
                 case "FxChopper":
                     if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Chopper);
                     return;
+                case "FxReverbSize": FxKnob(FxKnobs.ReverbSize); return;
+                case "FxReverbTone": FxKnob(FxKnobs.ReverbTone); return;
+                case "FxReverbMix": FxKnob(FxKnobs.ReverbMix); return;
+                case "FxDelayFeedback": FxKnob(FxKnobs.DelayFeedback); return;
+                case "FxDelayMix": FxKnob(FxKnobs.DelayMix); return;
+                case "FxFlangerResonance": FxKnob(FxKnobs.FlangerResonance); return;
+                case "FxFlangerMix": FxKnob(FxKnobs.FlangerMix); return;
+                case "FxDelayTime": FxStepper(FxSteppers.DelayTime); return;
+                case "FxFlangerRate": FxStepper(FxSteppers.FlangerRate); return;
+                case "FxChopperStep": FxStepper(FxSteppers.ChopperStep); return;
+            }
+
+            void FxKnob(FxKnobs knob) {
+                double v = value;
+                InvokeAsync(() => targetPlayer.SetFxKnob(knob, v));
+            }
+
+            // The beat lengths take whatever the controller has in that spot - see PlayerMapping.
+            void FxStepper(FxSteppers stepper) {
+                if(midiEvent.eventtype == BASSMIDIEvent.MIDI_EVENT_NOTE) {
+                    if(velocity > 0) InvokeAsync(() => targetPlayer.StepFx(stepper, +1, wrap: true));
+                } else if(mapping.Mode == MidiControllerProfile.MappingModes.Relative) {
+                    int direction = Math.Sign(MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat));
+                    if(direction != 0) InvokeAsync(() => targetPlayer.StepFx(stepper, direction));
+                } else {
+                    double v = value;
+                    InvokeAsync(() => targetPlayer.SetFxStepperAt(stepper, v));
+                }
             }
         }
 

@@ -22,27 +22,27 @@
         <div class="fx-unit">
             @Head(FxUnits.Reverb, "Reverb")
             <div class="fx-body">
-                <Knob Name="SIZE" Value="@S.ReverbSize" DefaultValue="0.6" RangeFromCenter="false" ValueChanged="v => Set(() => { S.ReverbSize = v; Fx.Reverb.Size = v; })" />
-                <Knob Name="TONE" Value="@S.ReverbTone" DefaultValue="0.5" ValueChanged="v => Set(() => { S.ReverbTone = v; Fx.Reverb.Tone = v; })" />
-                <Knob Name="MIX" Value="@S.ReverbMix" DefaultValue="0.35" RangeFromCenter="false" ValueChanged="v => Set(() => { S.ReverbMix = v; Fx.Reverb.Mix = v; })" />
+                <Knob Name="SIZE" Value="@S.ReverbSize" DefaultValue="0.6" RangeFromCenter="false" ValueChanged="v => Knob(FxKnobs.ReverbSize, v)" />
+                <Knob Name="TONE" Value="@S.ReverbTone" DefaultValue="0.5" ValueChanged="v => Knob(FxKnobs.ReverbTone, v)" />
+                <Knob Name="MIX" Value="@S.ReverbMix" DefaultValue="0.35" RangeFromCenter="false" ValueChanged="v => Knob(FxKnobs.ReverbMix, v)" />
             </div>
         </div>
 
         <div class="fx-unit">
             @Head(FxUnits.Delay, "Delay")
             <div class="fx-body">
-                @Stepper("TIME", S.DelayBeats, d => StepDelay(d), "Echo time, in beats")
-                <Knob Name="FDBK" Value="@S.DelayFeedback" DefaultValue="0.45" RangeFromCenter="false" ValueChanged="v => Set(() => { S.DelayFeedback = v; Fx.Delay.Feedback = v; })" />
-                <Knob Name="MIX" Value="@S.DelayMix" DefaultValue="0.4" RangeFromCenter="false" ValueChanged="v => Set(() => { S.DelayMix = v; Fx.Delay.Mix = v; })" />
+                @Stepper("TIME", FxSteppers.DelayTime, "Echo time, in beats")
+                <Knob Name="FDBK" Value="@S.DelayFeedback" DefaultValue="0.45" RangeFromCenter="false" ValueChanged="v => Knob(FxKnobs.DelayFeedback, v)" />
+                <Knob Name="MIX" Value="@S.DelayMix" DefaultValue="0.4" RangeFromCenter="false" ValueChanged="v => Knob(FxKnobs.DelayMix, v)" />
             </div>
         </div>
 
         <div class="fx-unit">
             @Head(FxUnits.Flanger, "Flanger")
             <div class="fx-body">
-                @Stepper("RATE", S.FlangerBeats, d => StepFlanger(d), "One full sweep, in beats")
-                <Knob Name="RES" Value="@S.FlangerResonance" DefaultValue="0.5" RangeFromCenter="false" ValueChanged="v => Set(() => { S.FlangerResonance = v; Fx.Flanger.Resonance = v; })" />
-                <Knob Name="MIX" Value="@S.FlangerMix" DefaultValue="0.7" RangeFromCenter="false" ValueChanged="v => Set(() => { S.FlangerMix = v; Fx.Flanger.Mix = v; })" />
+                @Stepper("RATE", FxSteppers.FlangerRate, "One full sweep, in beats")
+                <Knob Name="RES" Value="@S.FlangerResonance" DefaultValue="0.5" RangeFromCenter="false" ValueChanged="v => Knob(FxKnobs.FlangerResonance, v)" />
+                <Knob Name="MIX" Value="@S.FlangerMix" DefaultValue="0.7" RangeFromCenter="false" ValueChanged="v => Knob(FxKnobs.FlangerMix, v)" />
             </div>
         </div>
 
@@ -66,7 +66,7 @@
                     }
                 </div>
                 <div class="chop-side">
-                    @Stepper("STEP", S.ChopperStepBeats, d => StepChopper(d), "Length of one step, in beats")
+                    @Stepper("STEP", FxSteppers.ChopperStep, "Length of one step, in beats")
                     <select class="fx-select" @key="presetKey" @onchange="ApplyPreset" title="Load a pattern">
                         <option value="" selected disabled hidden>Pattern</option>
                         @foreach(var preset in presets) {
@@ -116,12 +116,12 @@
         </div>
     };
 
-    private RenderFragment Stepper(string name, double beats, Action<int> step, string title) => __builder => {
+    private RenderFragment Stepper(string name, FxSteppers stepper, string title) => __builder => {
         <div class="fx-stepper" title="@title">
             <div class="fx-step-value">
-                <button @onclick="() => step(-1)"><i class="fa-solid fa-caret-left"></i></button>
-                <span>@BeatLabel(beats)</span>
-                <button @onclick="() => step(+1)"><i class="fa-solid fa-caret-right"></i></button>
+                <button @onclick="() => Player?.StepFx(stepper, -1)"><i class="fa-solid fa-caret-left"></i></button>
+                <span>@BeatLabel(Player!.GetFxStepper(stepper))</span>
+                <button @onclick="() => Player?.StepFx(stepper, +1)"><i class="fa-solid fa-caret-right"></i></button>
             </div>
             <div class="fx-name">@name</div>
         </div>
@@ -140,33 +140,8 @@
         Player?.ToggleFx(unit);
     }
 
-    private void Set(Action apply) {
-        if(Player != null) apply();
-    }
-
-    // Moves to the neighbouring choice. A value that is not one of the choices - a hand-edited
-    // settings file - starts from the nearest one.
-    private static double Step(double[] choices, double current, int direction) {
-        int at = 0;
-        for(int i = 1; i < choices.Length; i++) {
-            if(Math.Abs(choices[i] - current) < Math.Abs(choices[at] - current)) at = i;
-        }
-        return choices[Math.Clamp(at + direction, 0, choices.Length - 1)];
-    }
-
-    private void StepDelay(int direction) {
-        S.DelayBeats = Step(Delay.BeatChoices, S.DelayBeats, direction);
-        Fx.Delay.Beats = S.DelayBeats;
-    }
-
-    private void StepFlanger(int direction) {
-        S.FlangerBeats = Step(Flanger.BeatChoices, S.FlangerBeats, direction);
-        Fx.Flanger.Beats = S.FlangerBeats;
-    }
-
-    private void StepChopper(int direction) {
-        S.ChopperStepBeats = Step(Chopper.StepChoices, S.ChopperStepBeats, direction);
-        Fx.Chopper.StepBeats = S.ChopperStepBeats;
+    private void Knob(FxKnobs knob, double value) {
+        Player?.SetFxKnob(knob, value);
     }
 
     private void ToggleCell(int col, int row) {
@@ -198,7 +173,8 @@
 
     // ---------------------------------------------------------------- refresh
 
-    // Switches thrown from a MIDI controller arrive through the Player, not through this panel.
+    // Switches and knobs moved from a MIDI controller arrive through the Player, not through this
+    // panel. A knob's Value parameter is re-read on every render, so re-rendering is all it takes.
     private Player? subscribed;
 
     protected override void OnParametersSet() {

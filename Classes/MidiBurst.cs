@@ -14,6 +14,10 @@ namespace Diyokee {
     // learned is already known: JogWheel is a platter, everything else is not. The caller says
     // which, and the burst answers the questions that genuinely need data: which control moved, how
     // its ticks are signed, and how many of them there are in one turn.
+    //
+    // The one exception is a mapping that genuinely accepts either - the FX beat lengths, a knob on
+    // one controller and an encoder on the next. The caller passes null for those, and only then is
+    // the shape of the burst allowed to decide (Sweeps, LooksAbsolute). tools/miditest covers it.
     public static class MidiBurst {
         public readonly record struct Sample(BASSMIDIEvent EventType, int Channel, int Param);
 
@@ -45,7 +49,15 @@ namespace Diyokee {
                     : s.Param;
         }
 
-        /// <param name="relative">True when the mapping being learned is a platter.</param>
+        /// <param name="relative">
+        /// True when the mapping being learned is a platter, false for anything else - and null
+        /// for the few mappings that genuinely accept either: an FX beat length is a plain knob on
+        /// one controller and an endless encoder on the next, and the mapping cannot say which.
+        /// Only then is the shape of the burst allowed to decide, through the same test that
+        /// otherwise only warns. The learn prompt asks for what makes that test easy - a knob swept
+        /// end to end, an encoder turned a few clicks each way - and the summary says which it
+        /// decided, so a wrong call is visible rather than silent.
+        /// </param>
         /// <param name="exclude">
         /// A control that is known to be something else, and must not win. This exists for the
         /// platter pair: one turn of the wheel with the plate held reports on BOTH the top plate's
@@ -53,7 +65,7 @@ namespace Diyokee {
         /// and the two mappings could silently learn the same CC. Whichever of the pair is learned
         /// second passes the first, and the ambiguity disappears.
         /// </param>
-        public static Result? Analyse(IReadOnlyList<Sample> samples, bool relative,
+        public static Result? Analyse(IReadOnlyList<Sample> samples, bool? relative,
                                       (BASSMIDIEvent Type, int Channel, int Selector)? exclude = null) {
             if(samples.Count == 0) return null;
 
@@ -101,9 +113,12 @@ namespace Diyokee {
             // and for a fader nothing reads it.
             int modalParam = top.GroupBy(s => s.Param).OrderByDescending(g => g.Count()).First().Key;
 
-            string what = selector >= 0 ? $"{Name(type)} {selector} ch {channel}" : $"{Name(type)} ch {channel}";
+            // Channels are shown 1-16, as controllers and their manuals number them; stored 0-15.
+            string what = selector >= 0 ? $"{Name(type)} {selector} ch {channel + 1}" : $"{Name(type)} ch {channel + 1}";
 
-            if(!relative || type == BASSMIDIEvent.MIDI_EVENT_NOTE) {
+            bool isRelative = relative ?? !(LooksAbsolute(values) || Sweeps(values));
+
+            if(!isRelative || type == BASSMIDIEvent.MIDI_EVENT_NOTE) {
                 string detail = type == BASSMIDIEvent.MIDI_EVENT_NOTE
                         ? $"{values.Count} event(s)"
                         : $"{values.Count} events, values {values.Min()}-{values.Max()}";
@@ -120,9 +135,17 @@ namespace Diyokee {
 
             // Not a gate, a warning. Arm the platter and then sweep a fader by mistake and every
             // number below is meaningless; nothing else in the app would ever say so.
-            string caveat = LooksAbsolute(values) ? " - WARNING: looks like an absolute control, not a platter"
+            string caveat = relative != null && LooksAbsolute(values) ? " - WARNING: looks like an absolute control, not a platter"
                           : !certain ? " - turned one way only, so the format is a guess"
                           : "";
+
+            // Not a platter, so there is no revolution to report - only what was decided.
+            if(relative == null) {
+                return new Result(type, channel, selector, values.Count,
+                                  MidiControllerProfile.MappingModes.Relative, format, net, total, 0,
+                                  modalParam, certain,
+                                  $"{what}, endless encoder ({FormatName(format)}), {values.Count} events{caveat}");
+            }
 
             return new Result(type, channel, selector, values.Count,
                               MidiControllerProfile.MappingModes.Relative, format, net, total, perRevolution,
@@ -169,6 +192,35 @@ namespace Diyokee {
             for(int i = 1; i < values.Count; i++) variation += Math.Abs(values[i] - values[i - 1]);
 
             return density >= 0.35 && variation / (double)span <= 3.0;
+        }
+
+        // A knob turned one way walks its values one way: a run of them, each no lower (or no
+        // higher) than the last, covering a good part of the range. An encoder cannot do that - its
+        // values are step sizes, so it repeats a few small numbers and, turned back, jumps to the
+        // far end. LooksAbsolute misses a quick sweep, which skips most values and so looks sparse;
+        // this catches it, and it is what decides for the controls that may be either.
+        private static bool Sweeps(List<int> values) {
+            // A pot jitters by a step or two, which must not break the run it is in. And it never
+            // leaps: even flicked end to end it reports a dozen values on the way. A leap is an
+            // encoder changing direction - 1 to 127 in two's complement - so it breaks the run.
+            const int Jitter = 2;
+            const int Leap = 40;
+
+            int start = 0, direction = 0;
+            for(int i = 1; i <= values.Count; i++) {
+                int delta = i < values.Count ? values[i] - values[i - 1] : 0;
+                bool reverses = direction != 0 && Math.Sign(delta) == -direction && Math.Abs(delta) > Jitter;
+                bool leaps = Math.Abs(delta) > Leap;
+                if(i == values.Count || reverses || leaps) {
+                    List<int> run = values.GetRange(start, i - start);
+                    if(run.Distinct().Count() >= 6 && run.Max() - run.Min() >= 24) return true;
+                    start = leaps ? i : i - 1;
+                    direction = leaps ? 0 : Math.Sign(delta);
+                } else if(direction == 0 && Math.Abs(delta) > Jitter) {
+                    direction = Math.Sign(delta);
+                }
+            }
+            return false;
         }
 
         private static (MidiControllerProfile.RelativeFormats, bool) InferFormat(List<int> values) {

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Checks for MidiBurst, the analysis behind MIDI learn. Not part of Diyokee.sln and not shipped.
+    Compiles the real sources; needs no controller and no BASS runtime, only BASS.NET's enums.
+
+        dotnet run (project tools/miditest)
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>miditest</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Classes\MidiBurst.cs" Link="MidiBurst.cs" />
+    <Compile Include="..\..\Classes\MidiControllerProfile.cs" Link="MidiControllerProfile.cs" />
+    <PackageReference Include="Un4seen.Bass" Version="2.4.18.2" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+
+</Project>

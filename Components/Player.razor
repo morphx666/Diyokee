@@ -1313,6 +1313,75 @@
         FxChanged?.Invoke();
     }
 
+    // Every change to an effect's controls comes through here - the FX panel and MIDI both - so the
+    // saved setting and the running effect cannot disagree, and the panel hears about a change it
+    // did not make.
+    public void SetFxKnob(FxKnobs knob, double value) {
+        if(!double.IsFinite(value)) return;
+        value = Math.Clamp(value, 0, 1);
+
+        FxSettings fx = Settings.Fx;
+        switch(knob) {
+            case FxKnobs.ReverbSize: fx.ReverbSize = value; Effects.Reverb.Size = value; break;
+            case FxKnobs.ReverbTone: fx.ReverbTone = value; Effects.Reverb.Tone = value; break;
+            case FxKnobs.ReverbMix: fx.ReverbMix = value; Effects.Reverb.Mix = value; break;
+            case FxKnobs.DelayFeedback: fx.DelayFeedback = value; Effects.Delay.Feedback = value; break;
+            case FxKnobs.DelayMix: fx.DelayMix = value; Effects.Delay.Mix = value; break;
+            case FxKnobs.FlangerResonance: fx.FlangerResonance = value; Effects.Flanger.Resonance = value; break;
+            case FxKnobs.FlangerMix: fx.FlangerMix = value; Effects.Flanger.Mix = value; break;
+        }
+        FxChanged?.Invoke();
+    }
+
+    public static double[] FxStepperChoices(FxSteppers stepper) => stepper switch {
+        FxSteppers.DelayTime => Diyokee.Delay.BeatChoices,
+        FxSteppers.FlangerRate => Flanger.BeatChoices,
+        _ => Chopper.StepChoices,
+    };
+
+    public double GetFxStepper(FxSteppers stepper) => stepper switch {
+        FxSteppers.DelayTime => Settings.Fx.DelayBeats,
+        FxSteppers.FlangerRate => Settings.Fx.FlangerBeats,
+        _ => Settings.Fx.ChopperStepBeats,
+    };
+
+    // To the neighbouring choice. wrap is for a button, which only ever goes one way: past the last
+    // choice it comes back round to the first rather than sticking.
+    public void StepFx(FxSteppers stepper, int direction, bool wrap = false) {
+        double[] choices = FxStepperChoices(stepper);
+        int at = NearestChoice(choices, GetFxStepper(stepper)) + Math.Sign(direction);
+        at = wrap ? (at % choices.Length + choices.Length) % choices.Length : Math.Clamp(at, 0, choices.Length - 1);
+        SetFxStepper(stepper, choices[at]);
+    }
+
+    // For a knob: its travel is split evenly between the choices.
+    public void SetFxStepperAt(FxSteppers stepper, double position) {
+        if(!double.IsFinite(position)) return;
+        double[] choices = FxStepperChoices(stepper);
+        int at = (int)Math.Round(Math.Clamp(position, 0, 1) * (choices.Length - 1));
+        if(choices[at] == GetFxStepper(stepper)) return;
+        SetFxStepper(stepper, choices[at]);
+    }
+
+    private void SetFxStepper(FxSteppers stepper, double beats) {
+        FxSettings fx = Settings.Fx;
+        switch(stepper) {
+            case FxSteppers.DelayTime: fx.DelayBeats = beats; Effects.Delay.Beats = beats; break;
+            case FxSteppers.FlangerRate: fx.FlangerBeats = beats; Effects.Flanger.Beats = beats; break;
+            case FxSteppers.ChopperStep: fx.ChopperStepBeats = beats; Effects.Chopper.StepBeats = beats; break;
+        }
+        FxChanged?.Invoke();
+    }
+
+    // A value that is not one of the choices - a hand-edited settings file - counts as the nearest.
+    private static int NearestChoice(double[] choices, double value) {
+        int at = 0;
+        for(int i = 1; i < choices.Length; i++) {
+            if(Math.Abs(choices[i] - value) < Math.Abs(choices[at] - value)) at = i;
+        }
+        return at;
+    }
+
     // Logged once per failing streak rather than per call: a pitch-bend wheel sends dozens a second.
     private bool pitchFailing;
 
