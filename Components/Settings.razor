@@ -518,6 +518,48 @@
                     </div>
                 </div>
 
+                <div class="update-check">
+                    <div class="update-row">
+                        <button type="button" class="theme-button" disabled="@(updateState == UpdateStates.Checking)" @onclick="CheckForUpdate">
+                            <i class="fa-solid fa-rotate @(updateState == UpdateStates.Checking ? "fa-spin" : "")"></i> Check for Updates
+                        </button>
+                        <span class="update-status @updateState.ToString().ToLowerInvariant()">
+                            @switch (updateState)
+                            {
+                                case UpdateStates.Checking:
+                                    <text>Checking&hellip;</text>
+                                    break;
+                                case UpdateStates.UpToDate:
+                                    <text>Diyokee is up to date.</text>
+                                    break;
+                                case UpdateStates.Available:
+                                    <text>Version @latestRelease!.Version is available.</text>
+                                    break;
+                                case UpdateStates.Failed:
+                                    <text>Could not check for updates: @updateError</text>
+                                    break;
+                            }
+                        </span>
+                    </div>
+
+                    @if (updateState == UpdateStates.Available)
+                    {
+                        <div class="update-details">
+                            @if (latestRelease!.Changes.Count > 0)
+                            {
+                                <div class="update-heading">What's new@(latestRelease.Date.Length > 0 ? $" ({latestRelease.Date})" : "")</div>
+                                <ul>
+                                    @foreach (string change in latestRelease.Changes)
+                                    {
+                                        <li>@change</li>
+                                    }
+                                </ul>
+                            }
+                            <a href="@UpdateDownloadUrl" target="_blank" rel="noopener"><i class="fa-solid fa-download"></i> @UpdateDownloadLabel</a>
+                        </div>
+                    }
+                </div>
+
                 <div class="group">
                     <div class="group-title">Contributors</div>
 
@@ -578,6 +620,48 @@
     ];
 
     private static readonly string AppVersion = typeof(Program).Assembly.GetName().Version?.ToString() ?? "unknown";
+
+    // ---------------------------------------------------------------- Update check
+
+    private enum UpdateStates { Idle, Checking, UpToDate, Available, Failed }
+
+    private static readonly HttpClient updateHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    private UpdateStates updateState = UpdateStates.Idle;
+    private ReleaseManifest? latestRelease;
+    private string updateError = "";
+
+    // The zip for the platform this build was published for; a framework-dependent dev build
+    // reports a portable RID, which is still one of these on the platforms that are released.
+    private static string? UpdateRuntimeId => ReleaseManifest.RuntimeIds
+        .FirstOrDefault(rid => rid == System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier);
+
+    private static string UpdateDownloadUrl => UpdateRuntimeId is string rid
+        ? ReleaseManifest.ZipUrl(rid)
+        : "https://github.com/morphx666/Diyokee#latest-releases";
+
+    private static string UpdateDownloadLabel => UpdateRuntimeId is string rid
+        ? $"Download diyokee-{rid}.zip"
+        : "Downloads";
+
+    private async Task CheckForUpdate() {
+        updateState = UpdateStates.Checking;
+        latestRelease = null;
+
+        try {
+            latestRelease = await ReleaseManifest.FetchAsync(updateHttp);
+            if(latestRelease is null) {
+                updateError = "no release information was found.";
+                updateState = UpdateStates.Failed;
+            } else {
+                updateState = latestRelease.IsNewerThan(AppVersion) ? UpdateStates.Available : UpdateStates.UpToDate;
+            }
+        } catch(Exception ex) {
+            updateError = ex is TaskCanceledException ? "the server did not answer." : ex.Message;
+            updateState = UpdateStates.Failed;
+            Program.Logger.LogWarning($"Update check failed: {ex.Message}");
+        }
+    }
 
     private Sections section = Sections.General;
 
