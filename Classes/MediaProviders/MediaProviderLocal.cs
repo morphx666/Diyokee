@@ -21,7 +21,17 @@ public class MediaProviderLocal : MediaProviderBase {
                     .Select(d => new MediaFolder(
                         Path.GetFileName(d),
                         d != "." ? Path.GetRelativePath(RootPath, d) : "",
-                        d != "." && Directory.GetDirectories(d).Length != 0))];
+                        d != "." && HasSubfolders(d)))];
+    }
+
+    // The root of a macOS volume holds folders nobody may read (.Trashes, .Spotlight-V100). Left
+    // to throw, one of those takes the whole listing with it, and the drive looks empty.
+    private static bool HasSubfolders(string path) {
+        try {
+            return Directory.EnumerateDirectories(path).Any();
+        } catch(Exception ex) when(ex is UnauthorizedAccessException or IOException) {
+            return false;
+        }
     }
 
     public override List<string> Files(string relativePath) {
