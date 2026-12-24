@@ -1,0 +1,204 @@
+.fx-panel {
+    --fx-on: var(--deck-color, var(--secondary-light));
+
+    display: flex;
+    flex-direction: row;
+    height: 100%;
+    width: 100%;
+    gap: 1px;
+    background-color: var(--panel-background-color-dark-dark);
+    user-select: none;
+}
+
+// ---------------------------------------------------------------- collapsed
+
+.fx-strip {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    padding: 0 6px;
+    background-color: var(--panel-background-color-light);
+
+    .fx-switch {
+        flex: 1;
+        max-width: 8rem;
+        padding: 1px 0;
+    }
+}
+
+.fx-switch {
+    border: 1px solid var(--black);
+    border-radius: 4px;
+    background-color: var(--panel-background-color-dark-dark);
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+    text-align: center;
+    text-transform: uppercase;
+    cursor: pointer;
+
+    &.on {
+        background-color: var(--fx-on);
+        color: var(--text-white);
+    }
+}
+
+// ---------------------------------------------------------------- expanded
+
+.fx-unit {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-width: 0;
+    background-color: var(--panel-background-color-light);
+
+    &.chopper {
+        flex: 1.35 1 0;
+    }
+}
+
+.fx-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 6px;
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    background-color: var(--panel-background-color-dark);
+    cursor: pointer;
+
+    .fx-led {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        border: 1px solid var(--black);
+        background-color: var(--panel-background-color-dark-dark);
+    }
+
+    &.on {
+        background-color: var(--fx-on);
+
+        .fx-led {
+            background-color: var(--led-green);
+        }
+    }
+}
+
+.fx-body {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-evenly;
+    flex: 1;
+    gap: 4px;
+    padding: 2px 4px;
+}
+
+.fx-name {
+    font-size: 0.6rem;
+}
+
+.fx-stepper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+
+    .fx-step-value {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        height: 1.5rem;
+        border: 1px solid var(--black);
+        border-radius: 4px;
+        background-color: var(--panel-background-color-dark-dark);
+
+        button {
+            border: none;
+            background: none;
+            color: var(--text-gray);
+            padding: 0 4px;
+            cursor: pointer;
+
+            &:hover {
+                color: var(--text-white);
+            }
+        }
+
+        span {
+            min-width: 2.6em;
+            text-align: center;
+            font-family: var(--mono-font-family);
+            font-size: 0.75rem;
+        }
+    }
+}
+
+// ---------------------------------------------------------------- chopper
+
+.chop-grid {
+    display: flex;
+    flex-direction: row;
+    gap: 1px;
+
+    .chop-col {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        padding: 1px;
+        border-radius: 2px;
+
+        &.bar-start:not(:first-child) {
+            margin-left: 4px;
+        }
+
+        &.playing {
+            background-color: var(--ctrl-highlight-soft);
+        }
+
+        &.muted .chop-cell {
+            opacity: 0.6;
+        }
+    }
+
+    .chop-cell {
+        width: 10px;
+        height: 7px;
+        border-radius: 1px;
+        background-color: var(--panel-background-color-dark-dark);
+        cursor: pointer;
+
+        &.diagonal {
+            background-color: color-mix(in srgb, var(--panel-background-color-dark-dark), var(--text-white) 14%);
+        }
+
+        &.lit {
+            background-color: var(--fx-on);
+            box-shadow: 0 0 3px var(--fx-on);
+        }
+
+        &:hover {
+            outline: 1px solid var(--ctrl-highlight);
+        }
+    }
+}
+
+.chop-side {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+
+.fx-select {
+    width: 6rem;
+    font-size: 0.7rem;
+    color: var(--text-white);
+    background-color: var(--panel-background-color-dark-dark);
+    border: 1px solid var(--black);
+    border-radius: 4px;
+    padding: 1px 2px;
+}

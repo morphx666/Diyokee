@@ -184,6 +184,14 @@
     // stream used to be, so everything downstream of it is unchanged.
     [JsonIgnore] private ScratchEngine? engine;
 
+    // Reverb, delay, flanger and chopper. Outlives the streams - the knobs keep their settings
+    // across track loads - and is re-hooked into every chain CreateStreams builds. See DeckEffects.
+    [JsonIgnore] public DeckEffects Effects { get; } = new();
+
+    // Raised when an effect is switched from somewhere other than the FX panel itself - a MIDI
+    // controller - so the panel can light up to match.
+    public event Action? FxChanged;
+
     [JsonProperty] private double trackGain = 1.0;
     [JsonProperty] public double trackVolume = 1.0;
     [JsonProperty] public double monitorMix = 1.0;
@@ -1121,6 +1129,11 @@
             int dspHandle = Bass.BASS_ChannelSetDSP(tempoHandle, dspResonantFilter, IntPtr.Zero, 0);
             bassErrorCode = Bass.BASS_ErrorGetCode();
             if(dspHandle == 0 || bassErrorCode != BASSError.BASS_OK) return (bassErrorCode, nameof(dspHandle));
+
+            // Effects: the chopper on the engine's stream, the rest after the filter on this one.
+            // Not in minimal mode - the Track Properties preview has no FX panel to drive them.
+            Effects.Attach(tempoHandle, streamHandle, engine, () => grid, channelInfo.freq, channelInfo.chans);
+            Effects.BeatSeconds = HeardBeatSeconds();
         }
 
         return CreateSplitters();
@@ -1261,6 +1274,112 @@
 
     public void Dispose() {
         lock(livePlayers) livePlayers.Remove(this);
+        Effects.Detach();
+    }
+
+    // ---------------------------------------------------------------- effects
+
+    // How long a beat lasts as the deck is being heard, which is what the delay and the flanger
+    // are timed in. The grid's local tempo, through the warp (so a warped stretch reads as the
+    // tempo it is corrected to) and the tempo fader.
+    private double HeardBeatSeconds() {
+        double bpm = grid.TempoAt(engine?.DecodeSeconds ?? 0);
+        if(!(bpm > 0)) bpm = File?.BPM ?? 0;
+        if(!(bpm > 0)) bpm = 120;
+
+        double rate = (1.0 + ReScaleTempoFader()) * (double.IsFinite(warpFactor) ? warpFactor : 1.0);
+        double seconds = 60.0 / (bpm * rate);
+        return double.IsFinite(seconds) && seconds > 0 ? seconds : 0.5;
+    }
+
+    // The knobs as they were left last time. Whether an effect is on is not restored; see FxSettings.
+    private void ApplyFxSettings() {
+        FxSettings fx = Settings.Fx;
+        Effects.Reverb.Size = fx.ReverbSize;
+        Effects.Reverb.Tone = fx.ReverbTone;
+        Effects.Reverb.Mix = fx.ReverbMix;
+        Effects.Delay.Beats = fx.DelayBeats;
+        Effects.Delay.Feedback = fx.DelayFeedback;
+        Effects.Delay.Mix = fx.DelayMix;
+        Effects.Flanger.Beats = fx.FlangerBeats;
+        Effects.Flanger.Resonance = fx.FlangerResonance;
+        Effects.Flanger.Mix = fx.FlangerMix;
+        Effects.Chopper.StepBeats = fx.ChopperStepBeats;
+        Effects.Chopper.Pattern = fx.ChopperPattern;
+    }
+
+    public void ToggleFx(FxUnits unit) {
+        Effects.SetOn(unit, !Effects.IsOn(unit));
+        FxChanged?.Invoke();
+    }
+
+    // Every change to an effect's controls comes through here - the FX panel and MIDI both - so the
+    // saved setting and the running effect cannot disagree, and the panel hears about a change it
+    // did not make.
+    public void SetFxKnob(FxKnobs knob, double value) {
+        if(!double.IsFinite(value)) return;
+        value = Math.Clamp(value, 0, 1);
+
+        FxSettings fx = Settings.Fx;
+        switch(knob) {
+            case FxKnobs.ReverbSize: fx.ReverbSize = value; Effects.Reverb.Size = value; break;
+            case FxKnobs.ReverbTone: fx.ReverbTone = value; Effects.Reverb.Tone = value; break;
+            case FxKnobs.ReverbMix: fx.ReverbMix = value; Effects.Reverb.Mix = value; break;
+            case FxKnobs.DelayFeedback: fx.DelayFeedback = value; Effects.Delay.Feedback = value; break;
+            case FxKnobs.DelayMix: fx.DelayMix = value; Effects.Delay.Mix = value; break;
+            case FxKnobs.FlangerResonance: fx.FlangerResonance = value; Effects.Flanger.Resonance = value; break;
+            case FxKnobs.FlangerMix: fx.FlangerMix = value; Effects.Flanger.Mix = value; break;
+        }
+        FxChanged?.Invoke();
+    }
+
+    public static double[] FxStepperChoices(FxSteppers stepper) => stepper switch {
+        FxSteppers.DelayTime => Diyokee.Delay.BeatChoices,
+        FxSteppers.FlangerRate => Flanger.BeatChoices,
+        _ => Chopper.StepChoices,
+    };
+
+    public double GetFxStepper(FxSteppers stepper) => stepper switch {
+        FxSteppers.DelayTime => Settings.Fx.DelayBeats,
+        FxSteppers.FlangerRate => Settings.Fx.FlangerBeats,
+        _ => Settings.Fx.ChopperStepBeats,
+    };
+
+    // To the neighbouring choice. wrap is for a button, which only ever goes one way: past the last
+    // choice it comes back round to the first rather than sticking.
+    public void StepFx(FxSteppers stepper, int direction, bool wrap = false) {
+        double[] choices = FxStepperChoices(stepper);
+        int at = NearestChoice(choices, GetFxStepper(stepper)) + Math.Sign(direction);
+        at = wrap ? (at % choices.Length + choices.Length) % choices.Length : Math.Clamp(at, 0, choices.Length - 1);
+        SetFxStepper(stepper, choices[at]);
+    }
+
+    // For a knob: its travel is split evenly between the choices.
+    public void SetFxStepperAt(FxSteppers stepper, double position) {
+        if(!double.IsFinite(position)) return;
+        double[] choices = FxStepperChoices(stepper);
+        int at = (int)Math.Round(Math.Clamp(position, 0, 1) * (choices.Length - 1));
+        if(choices[at] == GetFxStepper(stepper)) return;
+        SetFxStepper(stepper, choices[at]);
+    }
+
+    private void SetFxStepper(FxSteppers stepper, double beats) {
+        FxSettings fx = Settings.Fx;
+        switch(stepper) {
+            case FxSteppers.DelayTime: fx.DelayBeats = beats; Effects.Delay.Beats = beats; break;
+            case FxSteppers.FlangerRate: fx.FlangerBeats = beats; Effects.Flanger.Beats = beats; break;
+            case FxSteppers.ChopperStep: fx.ChopperStepBeats = beats; Effects.Chopper.StepBeats = beats; break;
+        }
+        FxChanged?.Invoke();
+    }
+
+    // A value that is not one of the choices - a hand-edited settings file - counts as the nearest.
+    private static int NearestChoice(double[] choices, double value) {
+        int at = 0;
+        for(int i = 1; i < choices.Length; i++) {
+            if(Math.Abs(choices[i] - value) < Math.Abs(choices[at] - value)) at = i;
+        }
+        return at;
     }
 
     // Logged once per failing streak rather than per call: a pitch-bend wheel sends dozens a second.
@@ -1879,6 +1998,7 @@
             UpdateWarp();
             ReleaseIdleJog();
             ApplyPendingBend();
+            if(!MinimalMode) Effects.BeatSeconds = HeardBeatSeconds();
 
             // A braked release finishes on the audio thread; the deck is parked here.
             if(engine != null && engine.ConsumeBrakeCompleted()) {
@@ -2003,6 +2123,7 @@
         lock(livePlayers) livePlayers.Add(this);
 
         SetTempoRange(Program.Settings.Playback.TempoRange);
+        if(!MinimalMode) ApplyFxSettings();
 
         Task.Run(MonitorPlayback);
         Task.Run(MonitorBeats);

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Correctness harness for the deck effects in Classes/Fx. Not part of Diyokee.sln and not
+    shipped; see the header of Program.cs for how to run it.
+
+    It compiles the real effect sources rather than copies, so it always tests what ships. The
+    effects have no BASS in them (DeckEffects.cs, the binding, is deliberately left out), so this
+    runs anywhere in a couple of seconds.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>fxtest</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Classes\Fx\FxMath.cs" Link="FxMath.cs" />
+    <Compile Include="..\..\Classes\Fx\Delay.cs" Link="Delay.cs" />
+    <Compile Include="..\..\Classes\Fx\Reverb.cs" Link="Reverb.cs" />
+    <Compile Include="..\..\Classes\Fx\Flanger.cs" Link="Flanger.cs" />
+    <Compile Include="..\..\Classes\Fx\Chopper.cs" Link="Chopper.cs" />
+  </ItemGroup>
+
+</Project>

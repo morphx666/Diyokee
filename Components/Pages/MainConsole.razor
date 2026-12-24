@@ -23,6 +23,23 @@
      @onkeydown:preventDefault="false"
      @onkeyup:preventDefault="false">
      <CascadingValue Value="@mouseState">
+        @* Each deck's effects, above it. Collapsed by default to a strip of on/off switches; the
+           FX button between the two opens both. Outside .players on purpose: that panel's height
+           belongs to the divider below, so the effects take their room from the media browser
+           instead of squeezing the decks. *@
+        <div class="fx-row @(Program.Settings.Playback.FxPanelExpanded ? "expanded" : "")" @ref="fxRow">
+            <div class="fx-deck">
+                <FxPanel Player="player1" Expanded="Program.Settings.Playback.FxPanelExpanded" />
+            </div>
+            <div class="fx-toggle" title="Show or hide the effects" @onclick="ToggleFxPanel">
+                <span>FX</span>
+                <i class="fa-solid @(Program.Settings.Playback.FxPanelExpanded ? "fa-chevron-up" : "fa-chevron-down")"></i>
+            </div>
+            <div class="fx-deck">
+                <FxPanel Player="player2" Expanded="Program.Settings.Playback.FxPanelExpanded" />
+            </div>
+        </div>
+
         <div class="players" @ref="playersPanel">
             <div class="player">
                 <Player
@@ -74,10 +91,11 @@
         <PanelResize
             Orientation="PanelResize.Orientations.Vertical"
             ResizeElement="playersPanel"
-            ElementsBetween="new() { mixerPanel }"
+            ElementsBetween="new() { fxRow, mixerPanel }"
             Name="main-resize-vertical"
             OnResizeEnd="HandleDividerResize"
-            Constrains="playersConstrains" />
+            Constrains="playersConstrains"
+            @ref="playersResize" />
 
         <div class="media">
             <div class="media-providers" @ref="mediaProviderPanel">
@@ -146,6 +164,8 @@
     private MouseState mouseState = new();
 
     private ElementReference playersPanel;
+    private ElementReference fxRow;
+    private PanelResize? playersResize;
     private ElementReference mixerPanel;
     private Dictionary<PanelResize.ConstrainKeys, string> playersConstrains = new() { { PanelResize.ConstrainKeys.Min, "420" } };
     private ElementReference mediaProviderPanel;
@@ -233,6 +253,15 @@
 
         shouldRender = true;
         await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ToggleFxPanel() {
+        Program.Settings.Playback.FxPanelExpanded = !Program.Settings.Playback.FxPanelExpanded;
+        shouldRender = true;
+
+        // The divider sizes the decks from the mouse position less everything above and between
+        // them, measured when it last laid out - which no longer includes the FX row's new height.
+        if(playersResize != null) await playersResize.OnResize();
     }
 
     private void HandleDividerResize((string name, double value) args) {
@@ -690,6 +719,46 @@
                     InvokeAsync(targetPlayer.SyncBPMToOtherPlayer);
                     return;
                 }
+                case "FxReverb":
+                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Reverb);
+                    return;
+                case "FxDelay":
+                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Delay);
+                    return;
+                case "FxFlanger":
+                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Flanger);
+                    return;
+                case "FxChopper":
+                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Chopper);
+                    return;
+                case "FxReverbSize": FxKnob(FxKnobs.ReverbSize); return;
+                case "FxReverbTone": FxKnob(FxKnobs.ReverbTone); return;
+                case "FxReverbMix": FxKnob(FxKnobs.ReverbMix); return;
+                case "FxDelayFeedback": FxKnob(FxKnobs.DelayFeedback); return;
+                case "FxDelayMix": FxKnob(FxKnobs.DelayMix); return;
+                case "FxFlangerResonance": FxKnob(FxKnobs.FlangerResonance); return;
+                case "FxFlangerMix": FxKnob(FxKnobs.FlangerMix); return;
+                case "FxDelayTime": FxStepper(FxSteppers.DelayTime); return;
+                case "FxFlangerRate": FxStepper(FxSteppers.FlangerRate); return;
+                case "FxChopperStep": FxStepper(FxSteppers.ChopperStep); return;
+            }
+
+            void FxKnob(FxKnobs knob) {
+                double v = value;
+                InvokeAsync(() => targetPlayer.SetFxKnob(knob, v));
+            }
+
+            // The beat lengths take whatever the controller has in that spot - see PlayerMapping.
+            void FxStepper(FxSteppers stepper) {
+                if(midiEvent.eventtype == BASSMIDIEvent.MIDI_EVENT_NOTE) {
+                    if(velocity > 0) InvokeAsync(() => targetPlayer.StepFx(stepper, +1, wrap: true));
+                } else if(mapping.Mode == MidiControllerProfile.MappingModes.Relative) {
+                    int direction = Math.Sign(MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat));
+                    if(direction != 0) InvokeAsync(() => targetPlayer.StepFx(stepper, direction));
+                } else {
+                    double v = value;
+                    InvokeAsync(() => targetPlayer.SetFxStepperAt(stepper, v));
+                }
             }
         }
 
@@ -782,6 +851,10 @@
                     ApplyMonitorVolume(0.5);
                     ApplyMonitorMix(0.5);
                     ApplyMainGain(0.5);
+
+                    // The FX row was first drawn before the decks existed, so it has nothing in it.
+                    shouldRender = true;
+                    await InvokeAsync(StateHasChanged);
 
                     break;
                 }

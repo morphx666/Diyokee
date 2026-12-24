@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Diyokee DJ mixer</title>
-<meta name="claude:search" content="Brochure website for Diyokee, a free open-source two-deck DJ mixing application whose console runs in a web browser. Dark page in the app's own mauve and teal deck colours with the console screenshot, feature list, beat grid showcase, platform downloads and a link to the GitHub repository. A product landing page.">
+<meta name="claude:search" content="Brochure website for Diyokee, a free open-source two-deck DJ mixing application whose console runs in a web browser. Dark page in the app's own mauve and teal deck colours with the console screenshot, feature list, beat grid and effects showcases, platform downloads and a link to the GitHub repository. A product landing page.">
 <meta name="description" content="Diyokee is a free, open-source two-deck DJ mixer. The audio engine runs on your computer; the console opens in your browser. Windows, Linux and macOS.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Diyokee — a two-deck DJ mixer in your browser">
-<meta property="og:description" content="Free and open source. Beat grids that bend, scratching, loops, cues, MIDI controllers and a built-in stream. Windows, Linux and macOS.">
+<meta property="og:description" content="Free and open source. Beat grids that bend, scratching, effects, loops, cues, MIDI controllers and a built-in stream. Windows, Linux and macOS.">
 <meta property="og:image" content="https://diyokee.com/img/og.jpg">
 <meta property="og:url" content="https://diyokee.com/">
 <meta name="twitter:card" content="summary_large_image">
@@ -96,7 +96,8 @@ p{margin:0}
 /* showcase */
 .alt{background:var(--bg2);border-block:1px solid var(--line)}
 .split{display:grid;gap:clamp(32px,5vw,64px);align-items:center}
-@media(min-width:960px){.split{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
+@media(min-width:960px){.split{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}.split.rev{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}.split.rev .figure{order:-1}}
+.split.rev{margin-top:clamp(56px,7vw,96px)}
 .split .txt{display:grid;gap:18px}
 .figure{border-radius:12px;overflow:hidden;border:1px solid #3a3b42;box-shadow:0 30px 80px rgb(0 0 0 / .45)}
 .ticks{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:12px}
@@ -181,6 +182,7 @@ footer a:hover{color:var(--ink)}
     <nav aria-label="Sections">
       <a href="#features">Features</a>
       <a href="#beat-grid">Beat grid</a>
+      <a href="#effects">Effects</a>
       <a href="#how">How it works</a>
       <a href="#start">Tutorial</a>
       <a href="#download">Download</a>
@@ -226,7 +228,7 @@ footer a:hover{color:var(--ink)}
       <div class="feat">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="12" r="4.5"/><circle cx="17" cy="12" r="4.5"/><path d="M7 12V9.5M17 12l1.8-1.8"/></svg>
         <h3>Two decks and a mixer</h3>
-        <p>Volume, gain, a three-band EQ with presets modelled on popular mixing consoles, a resonant filter, and a crossfader.</p>
+        <p>Volume, gain, a three-band EQ with presets modelled on popular mixing consoles, a resonant filter, four effects on every deck, and a crossfader.</p>
       </div>
       <div class="feat">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h3V9H4zM10.5 18h3V5h-3zM17 18h3v-6h-3z"/></svg>
@@ -251,7 +253,7 @@ footer a:hover{color:var(--ink)}
       <div class="feat">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="8" cy="12" r="2.5"/><path d="M14 10v4M17.5 10v4"/></svg>
         <h3>Your MIDI controller</h3>
-        <p>Map play, cue, EQ, loops, jog wheels and more to any controller and save it as a profile. Changes apply without a restart.</p>
+        <p>Map play, cue, EQ, loops, jog wheels, every effect and more to any controller and save it as a profile. Changes apply without a restart.</p>
       </div>
       <div class="feat">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="2.5" y="14" width="4.5" height="7" rx="1.5"/><rect x="17" y="14" width="4.5" height="7" rx="1.5"/></svg>
@@ -290,6 +292,22 @@ footer a:hover{color:var(--ink)}
       </div>
     </div>
 
+    <div class="split rev" id="effects">
+      <div class="txt">
+        <h2>Effects that play in time</h2>
+        <p class="lede">Reverb, delay, flanger and a beat chopper on every deck, written for Diyokee rather than borrowed. The FX row sits above the decks: a strip of switches, or open it for the knobs.</p>
+        <ul class="ticks">
+          <li><strong>Timed in beats.</strong> Echoes and sweeps follow the track's grid and the tempo fader, so they land on the beat.</li>
+          <li><strong>Tails ring out.</strong> Switch the delay or reverb off and the echoes fade away instead of stopping dead.</li>
+          <li><strong>Re-cut the bar.</strong> The chopper's grid picks which beat plays in each step: repeat, reverse, stutter, swap, or gate a section in silence.</li>
+          <li><strong>On your controller.</strong> Every switch and knob can be mapped, beat lengths included.</li>
+        </ul>
+      </div>
+      <div class="figure">
+        <img src="img/fx.webp" width="1552" height="820" alt="Deck A with its FX row open above it: reverb, delay, flanger and chopper units with knobs, the delay and chopper switched on, and the chopper's eight-by-eight grid lit in a stutter pattern.">
+      </div>
+    </div>
+
     <div class="duo">
       <article>
         <div class="figure fit"><img src="img/cues.png" width="611" height="418" alt="A deck showing a named cue point called Beat Drop on the waveform, with a cue list holding Beat Drop and Buildup and their times."></div>
@@ -307,9 +325,9 @@ footer a:hover{color:var(--ink)}
         <p>Each sound card and each of its speakers is a column; tick where the master and the headphone monitor go. You hear the change before you save it.</p>
       </article>
       <article>
-        <div class="figure"><img src="img/midi.png" width="1024" height="946" alt="The MIDI settings: a Pioneer DJ controller selected, and lists of mappable actions for General, Player A and Player B such as play, cue, EQ, loop and jog wheel."></div>
+        <div class="figure"><img src="img/midi.webp" width="2048" height="1288" alt="The MIDI settings: a search box, All, Mapped and Unmapped filters, and the controls grouped as Transport, Tempo, Mixer, Platter and Effects, each with a column for deck A and deck B showing the note or CC it is mapped to."></div>
         <h3>Controller profiles</h3>
-        <p>Pick the device, then build a profile for it: general actions plus a full set for each deck. Profiles are plain JSON files you can keep and share.</p>
+        <p>Pick the device, then click any control and move it on the controller. Each action has a column per deck, grouped by what it drives, with search and a filter for what's still unmapped. Profiles are plain JSON files you can keep and share.</p>
       </article>
     </div>
   </div>

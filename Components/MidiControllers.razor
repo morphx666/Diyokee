@@ -1,4 +1,6 @@
-﻿@using System.Threading.Tasks
+﻿@using System.Collections.Concurrent
+@using System.Reflection
+@using System.Threading.Tasks
 @using Un4seen.Bass
 @using Un4seen.Bass.AddOn.Midi
 @implements IDisposable
@@ -39,95 +41,102 @@
     <button class="button-edit-profile-name" onclick="@EditMode"><i class="fa-solid fa-pen"></i></button>
 </div>
 
-@if(isListening || lastCapture != "") {
-    <div class="capture-status @(isListening ? "listening" : "")">
-        <i class="fa-solid @(isListening ? "fa-spinner" : "fa-circle-check")"></i>
-        <span>@(isListening ? ListeningHint : lastCapture)</span>
-    </div>
-}
+@* The mapping board. It used to be four columns of identical rows - General, Keyboard, and every
+   action twice over, once per deck - which by the time the effects arrived ran to some ninety rows
+   of checkbox, label, gear and cross. Two things made it intimidating, and neither was the number of
+   actions: the decks repeated every one of them, and nothing said which belonged with which.
 
+   So each deck action is ONE row with a cell per deck, the rows are grouped by what they drive (the
+   group and label come from MidiControllerProfile.Group, beside the mapping), and a cell shows what
+   it is bound to instead of a disabled checkbox. Nothing is behind a tab: the search and the
+   mapped/unmapped filter narrow the board, they do not page it. *@
 @if(selectedProfile != null) {
-    <div class="sections-container">
-        <div class="general">
-            <h4>General</h4>
-            <div class="mappings @(MidiDevices.Length == 0 ? "disabled" : "")">
-                @foreach(var p in GetProperties(typeof(MidiControllerProfile.GeneralMapping))) {
-                    <div class="mapping-container">
-                        <div class="mapping-name">
-                            <input type="checkbox" disabled="@true" checked="@HasMapping(p.Name, selectedProfile.General)" />
-                            <label class="@(!isListening && detectedProperty == $"general{p.Name}" ? "highlight" : "")">@PrettyName(p.Name)</label>
-                        </div>
-                        <div class="buttons-container">
-                            @if(isListening && detectedProperty == $"general{p.Name}") {
-                                <button class="button-listening" onclick="@StopListening"><i class="fa-solid fa-spinner"></i></button>
-                            } else {
-                                <button class="button-listen @(isListening ? "disabled" : "") @(!HasMapping(p.Name, selectedProfile.General) ? "not-configured" : "")" onclick="@(() => ListenForMidiEvent(p.Name, selectedProfile.General, "general"))">
-                                    <i class="fa-solid fa-gear"></i>
-                                </button>
-                            }
-                            <button class="button-delete @(isListening || !HasMapping(p.Name, selectedProfile.General) ? "disabled" : "") @(!HasMapping(p.Name, selectedProfile.General) ? "not-configured" : "")" onclick="@(() => DeleteMapping(p.Name, selectedProfile.General))">
-                                <i class="fa-solid fa-circle-xmark"></i>
-                            </button>
-                        </div>
-                    </div>
+    <div class="map-header">
+        <div class="map-toolbar">
+            <div class="map-search">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" placeholder="Find a control" @bind="filter" @bind:event="oninput" />
+                @if(filter.Length > 0) {
+                    <i class="fa-solid fa-circle-xmark map-search-clear" title="Clear" @onclick="@(() => filter = string.Empty)"></i>
                 }
+            </div>
+            <div class="map-show">
+                @foreach(Show option in Enum.GetValues<Show>()) {
+                    <div class="map-show-option @(show == option ? "active" : "")" @onclick="() => show = option">@option</div>
+                }
+            </div>
+            <div class="map-total" title="Controls bound, out of all there are">
+                <span class="map-total-count">@TotalMapped()</span> / @TotalCells() mapped
             </div>
         </div>
 
-        <div class="keyboard">
-            <h4>Keyboard</h4>
-            <div class="mappings @(MidiDevices.Length == 0 ? "disabled" : "")">
-                @foreach(var p in GetProperties(typeof(MidiControllerProfile.KeyboardMapping))) {
-                    <div class="mapping-container">
-                        <div class="mapping-name">
-                            <input type="checkbox" disabled="@true" checked="@HasMapping(p.Name, selectedProfile.Keyboard)" />
-                            <label class="@(!isListening && detectedProperty == $"keyboard{p.Name}" ? "highlight" : "")">@PrettyName(p.Name)</label>
-                        </div>
-                        <div class="buttons-container">
-                            @if(isListening && detectedProperty == $"keyboard{p.Name}") {
-                                <button class="button-listening" onclick="@StopListening"><i class="fa-solid fa-spinner"></i></button>
-                            } else {
-                                <button class="button-listen @(isListening ? "disabled" : "") @(!HasMapping(p.Name, selectedProfile.Keyboard) ? "not-configured" : "")" onclick="@(() => ListenForMidiEvent(p.Name, selectedProfile.Keyboard, "keyboard"))">
-                                    <i class="fa-solid fa-gear"></i>
-                                </button>
-                            }
-                            <button class="button-delete @(isListening || !HasMapping(p.Name, selectedProfile.Keyboard) ? "disabled" : "") @(!HasMapping(p.Name, selectedProfile.Keyboard) ? "not-configured" : "")" onclick="@(() => DeleteMapping(p.Name, selectedProfile.Keyboard))">
-                                <i class="fa-solid fa-circle-xmark"></i>
-                            </button>
-                        </div>
-                    </div>
+        @if(isListening || lastCapture != "") {
+            <div class="capture-status @(isListening ? "listening" : "")">
+                <i class="fa-solid @(isListening ? "fa-spinner" : "fa-circle-check")"></i>
+                <span>@(isListening ? ListeningHint : lastCapture)</span>
+                @if(isListening) {
+                    <span class="capture-cancel" @onclick="StopListening">Cancel</span>
                 }
             </div>
-        </div>
+        }
+    </div>
 
-        @foreach(var player in selectedProfile.Players.Select((value, index) => new { value, index })) {
-            <div class="player">
-                <h4>Player @Settings.Playback.Players[player.index].Name</h4>
-                <div class="mappings @(MidiDevices.Length == 0 ? "disabled" : "")">
-                    @foreach(var p in typeof(MidiControllerProfile.PlayerMapping).GetProperties()) {
-                        if(p.PropertyType != typeof(MidiControllerProfile.MidiMapping)) continue;
+    <div class="map-board @(MidiDevices.Length == 0 ? "disabled" : "")">
+        @{
+            var consoleGroups = ConsoleGroups().Where(g => g.Rows.Any()).ToList();
+            var deckGroups = DeckGroups().Where(g => g.Rows.Any()).ToList();
+        }
 
-                        <div class="mapping-container">
-                            <div class="mapping-name">
-                                <input type="checkbox" disabled="@true" checked="@HasMapping(p.Name, player.value)" />
-                                <label class="@(!isListening && detectedProperty == $"player{player.index}{p.Name}" ? "highlight" : "")">@PrettyName(p.Name)</label>
+        @if(consoleGroups.Count > 0) {
+            <div class="map-area console">
+                @foreach(var g in consoleGroups) {
+                    <div class="map-group">
+                        <div class="map-group-head single">
+                            <span class="map-group-name">@g.Name</span>
+                            <span class="map-group-count">@g.Mapped/@g.Cells</span>
+                        </div>
+                        @foreach(var row in g.Rows) {
+                            <div class="map-row single">
+                                <span class="map-label" title="@row.Property">@row.Label</span>
+                                @Cell(g.Section!, g.SectionName!, row.Property, null)
                             </div>
-                            <div class="buttons-container">
-                                @if(isListening && detectedProperty == $"player{player.index}{p.Name}") {
-                                    <button class="button-listening" onclick="@StopListening"><i class="fa-solid fa-spinner"></i></button>
-                                } else {
-                                    <button class="button-listen @(isListening ? "disabled" : "") @(!HasMapping(p.Name, player.value) ? "not-configured" : "")" onclick="@(() => ListenForMidiEvent(p.Name, player.value, $"player{player.index}"))">
-                                        <i class="fa-solid fa-gear"></i>
-                                    </button>
+                        }
+                    </div>
+                }
+            </div>
+        }
+
+        @if(deckGroups.Count > 0) {
+            <div class="map-area decks">
+                @foreach(var g in deckGroups) {
+                    <div class="map-group">
+                        <div class="map-group-head">
+                            <span class="map-group-name">@g.Name</span>
+                            <span class="map-group-count">@g.Mapped/@g.Cells</span>
+                            @foreach(var player in selectedProfile.Players) {
+                                <span class="map-deck" style="--deck-color: @DeckColor(player.Index)">@DeckName(player.Index)</span>
+                            }
+                        </div>
+                        @{ string? sub = null; }
+                        @foreach(var row in g.Rows) {
+                            if(row.Sub != null && row.Sub != sub) {
+                                sub = row.Sub;
+                                <div class="map-sub">@row.Sub</div>
+                            }
+                            <div class="map-row @(row.Sub != null ? "in-sub" : "")">
+                                <span class="map-label" title="@row.Property">@row.Label</span>
+                                @foreach(var player in selectedProfile.Players) {
+                                    @Cell(player, $"player{player.Index}", row.Property, DeckColor(player.Index))
                                 }
-                                <button class="button-delete @(isListening || !HasMapping(p.Name, player.value) ? "disabled" : "") @(!HasMapping(p.Name, player.value) ? "not-configured" : "")" onclick="@(() => DeleteMapping(p.Name, player.value))">
-                                    <i class="fa-solid fa-circle-xmark"></i>
-                                </button>
                             </div>
-                        </div>
-                    }
-                </div>
+                        }
+                    </div>
+                }
             </div>
+        }
+
+        @if(consoleGroups.Count == 0 && deckGroups.Count == 0) {
+            <div class="map-empty">Nothing matches.</div>
         }
     </div>
 }
@@ -149,6 +158,7 @@
     // the control costs nothing.
     private const int BurstMs = 1200;
     private const int JogBurstMs = 5000;
+    private const int StepperBurstMs = 2500;
 
     private readonly List<MidiBurst.Sample> burst = [];
     private readonly object burstLock = new();
@@ -166,10 +176,21 @@
             is nameof(MidiControllerProfile.PlayerMapping.JogWheel)
             or nameof(MidiControllerProfile.PlayerMapping.JogBend);
 
+    // The FX beat lengths, which are a plain knob on one controller, an endless encoder on another
+    // and a button on a third - the one place where the mapping cannot say which. See MidiBurst.
+    private bool LearningStepper => listeningProperty
+            is nameof(MidiControllerProfile.PlayerMapping.FxDelayTime)
+            or nameof(MidiControllerProfile.PlayerMapping.FxFlangerRate)
+            or nameof(MidiControllerProfile.PlayerMapping.FxChopperStep);
+
+    // What MidiBurst is told about the control: relative, absolute, or look and decide.
+    private bool? LearnRelative => LearningPlatter ? true : LearningStepper ? null : false;
+
     private string ListeningHint => listeningProperty switch {
         nameof(MidiControllerProfile.PlayerMapping.JogWheel) => "Hold the top plate and turn it one full revolution, then back again",
         nameof(MidiControllerProfile.PlayerMapping.JogBend) => "Touching only the side, turn the platter one full revolution, then back again",
         nameof(MidiControllerProfile.PlayerMapping.JogTouch) => "Touch the platter and let go",
+        _ when LearningStepper => "Sweep the knob from one end to the other - or, for an endless encoder, turn it a few clicks each way",
         _ => "Move or press the control",
     };
 
@@ -236,10 +257,6 @@
         }
     }
 
-    private IEnumerable<System.Reflection.PropertyInfo> GetProperties(Type fromType) {
-        return fromType.GetProperties().Where(p => p.GetCustomAttributes(typeof(MidiControllerProfile.DoNotRender), false).Count() == 0);
-    }
-
     private void ListenForMidiEvent(string propertyName, object section, string sectionName) {
         isListening = true;
         listeningProperty = propertyName;
@@ -258,7 +275,7 @@
         burstCts?.Cancel();
         burstCts = new CancellationTokenSource();
 
-        _ = Task.Delay(LearningPlatter ? JogBurstMs : BurstMs, burstCts.Token)
+        _ = Task.Delay(LearningPlatter ? JogBurstMs : LearningStepper ? StepperBurstMs : BurstMs, burstCts.Token)
                 .ContinueWith(_ => FinishBurst(), TaskContinuationOptions.NotOnCanceled);
     }
 
@@ -273,7 +290,7 @@
 
         // The mapping being learned says whether this is a platter. Nothing about the values has
         // to be guessed at, which is the whole reason the caller passes it - see MidiBurst.
-        if(MidiBurst.Analyse(samples, LearningPlatter, OtherPlatterControl()) is not MidiBurst.Result result) {
+        if(MidiBurst.Analyse(samples, LearnRelative, OtherPlatterControl()) is not MidiBurst.Result result) {
             StopListening();
             return;
         }
@@ -354,7 +371,7 @@
                 Velocity = (midiEvent.param >> 8) & 0xFF,
                 Controller = midiEvent.param & 0xFF
             };
-            lastCapture = $"note {midiEvent.param & 0xFF} ch {midiEvent.chan}";
+            lastCapture = $"note {midiEvent.param & 0xFF} ch {midiEvent.chan + 1}";
             RecordMapping(listeningSection);
             return;
         }
@@ -409,12 +426,159 @@
         InvokeAsync(StateHasChanged);
     }
 
-    private string PrettyName(string name) {
-        // Convert from PascalCase to "Pascal Case"
-        if(name.Contains("Player")) {
-            name = name.Replace("Player0", $"Player{Settings.Playback.Players[0].Name}");
-            name = name.Replace("Player1", $"Player{Settings.Playback.Players[1].Name}");
+    // ---------------------------------------------------------------- the board
+
+    private enum Show { All, Mapped, Unmapped }
+    private Show show = Show.All;
+    private string filter = string.Empty;
+
+    private sealed record Row(string Property, string Label, string? Sub, string Group);
+
+    // One group as shown: the rows that pass the search and filter, and the counts for all of them.
+    // Section is set for the console groups, whose rows bind to one thing; a deck row binds once
+    // per deck.
+    private sealed record GroupView(string Name, List<Row> Rows, int Mapped, int Cells, object? Section, string? SectionName);
+
+    // The rows of a mapping class, in declaration order, read once per class. Anything that is a
+    // mapping appears, labelled or not, so adding a mapping never needs this file.
+    private static readonly ConcurrentDictionary<Type, List<Row>> layouts = new();
+
+    private static List<Row> Layout(Type type) => layouts.GetOrAdd(type, t => t.GetProperties()
+            .Where(p => p.PropertyType == typeof(MidiControllerProfile.MidiMapping))
+            .Where(p => !p.IsDefined(typeof(MidiControllerProfile.DoNotRender), false))
+            .Select(p => p.GetCustomAttribute<MidiControllerProfile.Group>() is { } g
+                    ? new Row(p.Name, g.Label, g.Sub, g.Name)
+                    : new Row(p.Name, SpellOut(p.Name), null, "Other"))
+            .ToList());
+
+    private IEnumerable<GroupView> ConsoleGroups() {
+        return Build(typeof(MidiControllerProfile.GeneralMapping), [selectedProfile.General], "general")
+            .Concat(Build(typeof(MidiControllerProfile.KeyboardMapping), [selectedProfile.Keyboard], "keyboard"));
+    }
+
+    private IEnumerable<GroupView> DeckGroups() {
+        return Build(typeof(MidiControllerProfile.PlayerMapping), selectedProfile.Players, null);
+    }
+
+    private IEnumerable<GroupView> Build(Type type, IReadOnlyList<object> sections, string? sectionName) {
+        // GroupBy keeps the order in which each group first appears, which is declaration order.
+        foreach(IGrouping<string, Row> group in Layout(type).GroupBy(r => r.Group)) {
+            List<Row> all = group.Select(r => r with { Label = ResolveDecks(r.Label) }).ToList();
+            int mapped = all.Sum(r => sections.Count(section => HasMapping(r.Property, section)));
+            List<Row> rows = all.Where(r => Visible(r, sections)).ToList();
+            yield return new GroupView(group.Key, rows, mapped, all.Count * sections.Count,
+                                       sections.Count == 1 ? sections[0] : null, sectionName);
         }
-        return System.Text.RegularExpressions.Regex.Replace(name, "(\\B[A-Z])", " $1");
+    }
+
+    private bool Visible(Row row, IReadOnlyList<object> sections) {
+        bool state = show switch {
+            Show.Mapped => sections.Any(section => HasMapping(row.Property, section)),
+            Show.Unmapped => sections.Any(section => !HasMapping(row.Property, section)),
+            _ => true,
+        };
+        if(!state) return false;
+
+        string f = filter.Trim();
+        if(f.Length == 0) return true;
+
+        // The group and the effect count too, so "delay" finds all four of the delay's controls.
+        return Matches(row.Label) || Matches(row.Sub) || Matches(row.Group) || Matches(row.Property);
+
+        bool Matches(string? text) => text != null && text.Contains(f, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private int TotalCells() => Layout(typeof(MidiControllerProfile.GeneralMapping)).Count
+                              + Layout(typeof(MidiControllerProfile.KeyboardMapping)).Count
+                              + Layout(typeof(MidiControllerProfile.PlayerMapping)).Count * selectedProfile.Players.Length;
+
+    private int TotalMapped() => Layout(typeof(MidiControllerProfile.GeneralMapping)).Count(r => HasMapping(r.Property, selectedProfile.General))
+                               + Layout(typeof(MidiControllerProfile.KeyboardMapping)).Count(r => HasMapping(r.Property, selectedProfile.Keyboard))
+                               + selectedProfile.Players.Sum(player => Layout(typeof(MidiControllerProfile.PlayerMapping)).Count(r => HasMapping(r.Property, player)));
+
+    // A binding: what it is bound to, or an invitation to bind it. Clicking learns (or cancels the
+    // learn under way); the cross clears.
+    private RenderFragment Cell(object section, string sectionName, string property, string? deckColor) => __builder => {
+        string key = $"{sectionName}{property}";
+        var m = section.GetType().GetProperty(property)?.GetValue(section) as MidiControllerProfile.MidiMapping;
+        bool mapped = m != null && m.EventType != BASSMIDIEvent.MIDI_EVENT_NONE;
+        bool listening = isListening && detectedProperty == key;
+        bool hit = !isListening && detectedProperty == key;
+
+        <div class="bind @(mapped ? "mapped" : "empty") @(listening ? "listening" : "") @(hit ? "hit" : "")"
+             style="@(deckColor != null ? $"--deck-color: {deckColor}" : null)"
+             title="@CellTitle(m, mapped, listening)"
+             @onclick="() => Learn(listening, property, section, sectionName)">
+            @if(listening) {
+                <i class="fa-solid fa-spinner b-spin"></i>
+                <span class="b-what">Listening</span>
+            } else if(mapped) {
+                <span class="b-what">@Describe(m!)</span>
+                @if(m!.Mode == MidiControllerProfile.MappingModes.Relative) {
+                    <i class="fa-solid fa-rotate b-rel"></i>
+                }
+                <span class="b-ch">@(m.Channel + 1)</span>
+                <i class="fa-solid fa-xmark b-clear" title="Clear" @onclick="() => DeleteMapping(property, section)" @onclick:stopPropagation="true"></i>
+            } else {
+                <span class="b-learn">Learn</span>
+            }
+        </div>
+    };
+
+    private void Learn(bool listening, string property, object section, string sectionName) {
+        if(listening) StopListening();
+        else ListenForMidiEvent(property, section, sectionName);
+    }
+
+    private static string Describe(MidiControllerProfile.MidiMapping m) => m.EventType switch {
+        BASSMIDIEvent.MIDI_EVENT_NOTE => $"Note {m.Note}",
+        BASSMIDIEvent.MIDI_EVENT_CONTROL => $"CC {m.Controller}",
+        BASSMIDIEvent.MIDI_EVENT_PITCH => "Bend",
+        // The CCs BASS turns into event types of their own, which is how a DJ controller's
+        // tempo fader on CC 0 came to read "Bank". A controller knows nothing of General MIDI's
+        // names for them, so they are shown by number like every other CC.
+        _ when NamedControllers.TryGetValue(m.EventType, out int cc) => $"CC {cc}",
+        _ => SpellOut(m.EventType.ToString().Replace("MIDI_EVENT_", "").ToLowerInvariant()),
+    };
+
+    private static readonly Dictionary<BASSMIDIEvent, int> NamedControllers = new() {
+        [BASSMIDIEvent.MIDI_EVENT_BANK] = 0,
+        [BASSMIDIEvent.MIDI_EVENT_MODULATION] = 1,
+        [BASSMIDIEvent.MIDI_EVENT_PORTATIME] = 5,
+        [BASSMIDIEvent.MIDI_EVENT_VOLUME] = 7,
+        [BASSMIDIEvent.MIDI_EVENT_PAN] = 10,
+        [BASSMIDIEvent.MIDI_EVENT_EXPRESSION] = 11,
+        [BASSMIDIEvent.MIDI_EVENT_BANK_LSB] = 32,
+        [BASSMIDIEvent.MIDI_EVENT_SUSTAIN] = 64,
+        [BASSMIDIEvent.MIDI_EVENT_PORTAMENTO] = 65,
+        [BASSMIDIEvent.MIDI_EVENT_SOSTENUTO] = 66,
+        [BASSMIDIEvent.MIDI_EVENT_SOFT] = 67,
+        [BASSMIDIEvent.MIDI_EVENT_RESONANCE] = 71,
+        [BASSMIDIEvent.MIDI_EVENT_RELEASE] = 72,
+        [BASSMIDIEvent.MIDI_EVENT_ATTACK] = 73,
+        [BASSMIDIEvent.MIDI_EVENT_CUTOFF] = 74,
+        [BASSMIDIEvent.MIDI_EVENT_DECAY] = 75,
+        [BASSMIDIEvent.MIDI_EVENT_PORTANOTE] = 84,
+        [BASSMIDIEvent.MIDI_EVENT_REVERB] = 91,
+        [BASSMIDIEvent.MIDI_EVENT_CHORUS] = 93,
+        [BASSMIDIEvent.MIDI_EVENT_USERFX] = 94,
+    };
+
+    private static string CellTitle(MidiControllerProfile.MidiMapping? m, bool mapped, bool listening) {
+        if(listening) return "Waiting for the control - click to cancel";
+        if(!mapped) return "Click, then move or press the control on the controller";
+        string relative = m!.Mode == MidiControllerProfile.MappingModes.Relative ? ", relative" : "";
+        return $"{Describe(m)} on channel {m.Channel + 1}{relative} - click to learn again";
+    }
+
+    private string DeckName(int index) => index < Settings.Playback.Players.Length ? Settings.Playback.Players[index].Name : $"{index + 1}";
+    private string DeckColor(int index) => index < Settings.Playback.Players.Length ? Settings.Playback.Players[index].Color : "var(--primary-light)";
+
+    private string ResolveDecks(string label) => label.Replace("{deck0}", DeckName(0)).Replace("{deck1}", DeckName(1));
+
+    // PascalCase to "Pascal case", for a mapping nobody has labelled.
+    private static string SpellOut(string name) {
+        string spaced = System.Text.RegularExpressions.Regex.Replace(name, "(\\B[A-Z])", " $1").Replace('_', ' ');
+        return spaced.Length == 0 ? spaced : char.ToUpperInvariant(spaced[0]) + spaced[1..].ToLowerInvariant();
     }
 }

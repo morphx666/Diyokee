@@ -1,13 +1,102 @@
-﻿.capture-status {
+﻿// The search, the filter and the learn status stay in view while the board scrolls under them -
+// otherwise the prompt for what to do with the controller is off screen exactly when it matters,
+// after clicking a cell halfway down.
+.map-header {
+    position: sticky;
+    top: -0.75rem; // the scroller's own top padding, so it docks flush with the panel's edge
+    z-index: 2;
+    margin: 0.75rem 2em 0 0;
+    padding: 0.5rem 0 0.6rem;
+    background-color: var(--panel-background-color-dark-dark);
+    border-bottom: 1px solid var(--panel-background-color-light);
+}
+
+.map-toolbar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 1rem;
+}
+
+.map-search {
+    position: relative;
+    flex: 1 1 auto;
+    max-width: 18rem;
+
+    i {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        font-size: 0.75rem;
+        opacity: 0.5;
+    }
+
+    > i:first-child { left: 0.55rem; pointer-events: none; }
+
+    .map-search-clear {
+        right: 0.55rem;
+        cursor: pointer;
+
+        &:hover { opacity: 1; }
+    }
+
+    // !important against ModalDialog's rule giving every input the full width of its row.
+    input {
+        width: 100% !important;
+        box-sizing: border-box;
+        padding: 0.3rem 1.8rem 0.3rem 1.8rem !important;
+        font-size: 0.8rem;
+        border-radius: 4px;
+    }
+}
+
+.map-show {
+    display: flex;
+    flex-direction: row;
+    padding: 2px;
+    border-radius: 5px;
+    background-color: rgb(255 255 255 / 6%);
+
+    .map-show-option {
+        padding: 0.2rem 0.65rem;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        color: var(--ctrl-highlight-soft);
+        cursor: pointer;
+        user-select: none;
+        transition: background-color 150ms, color 150ms;
+
+        &:hover { color: var(--text-white); }
+
+        &.active {
+            background-color: #4183c4;
+            color: #fff;
+        }
+    }
+}
+
+.map-total {
+    margin-left: auto;
+    font-size: 0.75rem;
+    color: var(--ctrl-highlight-soft);
+    white-space: nowrap;
+
+    .map-total-count {
+        color: var(--text-white);
+        font-weight: 600;
+    }
+}
+
+.capture-status {
     display: flex;
     flex-direction: row;
     align-items: center;
     gap: 0.5rem;
-    margin: 0.5rem 2em 0.75rem 0;
+    margin-top: 0.5rem;
     padding: 0.4rem 0.6rem;
     border-radius: 4px;
     background-color: rgb(255 255 255 / 6%);
-    font-size: 0.9em;
+    font-size: 0.8rem;
 
     &.listening {
         border-left: 3px solid var(--ctrl-highlight);
@@ -16,54 +105,216 @@
             animation: rotate 1.4s linear infinite;
         }
     }
+
+    .capture-cancel {
+        margin-left: auto;
+        font-size: 0.75rem;
+        opacity: 0.7;
+        cursor: pointer;
+
+        &:hover { opacity: 1; text-decoration: underline; }
+    }
 }
 
-.sections-container {
-    display: flex;
-    flex-direction: row;
-    justify-content: space-between;
-    gap: 2rem;
-    margin-right: 2em;
-}
+// ---------------------------------------------------------------- the board
 
-.mappings {
+.map-board {
+    --cell-width: 6.2rem;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 1.4rem;
+    margin: 1rem 2em 0.25rem 0;
+}
 
-    .mapping-container {
-        display: flex;
-        flex-direction: row;
-        justify-content: space-between;
+// The console's own controls - the browser, the master section, the keyboard - side by side: they
+// are short, and nothing in one relates to anything in another.
+.map-area.console {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    gap: 1.2rem 2rem;
+    align-items: start;
+}
 
-        .mapping-name {
-            display: flex;
-            flex-direction: row;
-            gap: 0.3rem;
+// The decks' groups flow down two columns, a group never split across them.
+.map-area.decks {
+    columns: 2 21rem;
+    column-gap: 2rem;
 
-            label {
-                position: relative;
-                width: fit-content;
+    .map-group {
+        break-inside: avoid;
+        margin-bottom: 1.2rem;
+    }
+}
 
-                &.highlight::after {
-                    content: "";
-                    position: absolute;
-                    top: 0;
-                    left: 0;
-                    width: 100%;
-                    height: 100%;                    
-                    border-bottom: 1px solid var(--ctrl-highlight);
-                    animation: fade-in-out 2s forwards;
-                }
-            }
-        }
+.map-group-head,
+.map-row {
+    display: grid;
+    grid-template-columns: 1fr repeat(2, var(--cell-width));
+    align-items: center;
+    column-gap: 0.3rem;
 
-        .buttons-container {
-            display: flex;
-            flex-direction: row;
-            gap: 1px;
+    &.single {
+        grid-template-columns: 1fr var(--cell-width);
+    }
+}
+
+.map-group-head {
+    // The name and its count share the first column.
+    grid-template-columns: auto 1fr repeat(2, var(--cell-width));
+    &.single { grid-template-columns: auto 1fr; }
+
+    padding-bottom: 0.3rem;
+    margin-bottom: 0.2rem;
+    border-bottom: 1px solid var(--panel-background-color-light);
+
+    .map-group-name {
+        font-size: 0.7rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--text-white);
+    }
+
+    .map-group-count {
+        margin-left: 0.5rem;
+        font-size: 0.68rem;
+        color: var(--ctrl-highlight-soft);
+        opacity: 0.8;
+        font-variant-numeric: tabular-nums;
+    }
+
+    // Which deck a column is, in the deck's own colour - the same colour its cells are edged with.
+    .map-deck {
+        justify-self: center;
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: var(--deck-color);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+    }
+}
+
+.map-sub {
+    margin: 0.35rem 0 0.1rem;
+    font-size: 0.68rem;
+    color: var(--ctrl-highlight-soft);
+    opacity: 0.85;
+}
+
+.map-row {
+    min-height: 1.6rem;
+    padding: 1px 0 1px 0.25rem;
+    border-radius: 3px;
+
+    &:hover {
+        background-color: rgb(255 255 255 / 4%);
+
+        .b-learn { opacity: 0.85; }
+    }
+
+    &.in-sub { padding-left: 0.75rem; }
+
+    .map-label {
+        font-size: 0.8rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+
+// A binding. Filled when bound, dashed and nearly silent when not - an unbound control is the
+// common case on a fresh profile, and fifty loud "not configured" markers were most of what made
+// the old list look like a wall of errors.
+.bind {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    height: 1.3rem;
+    padding: 0 0.4rem;
+    box-sizing: border-box;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 150ms, border-color 150ms;
+
+    &.empty {
+        justify-content: center;
+        border: 1px dashed rgb(255 255 255 / 14%);
+
+        &:hover { border-color: var(--primary-light); }
+    }
+
+    &.mapped {
+        background-color: rgb(255 255 255 / 7%);
+        border-left: 3px solid var(--deck-color, var(--primary-light));
+
+        &:hover {
+            background-color: rgb(255 255 255 / 12%);
+
+            .b-ch { visibility: hidden; }
+            .b-clear { visibility: visible; }
         }
     }
+
+    &.listening {
+        justify-content: center;
+        border: 1px solid var(--ctrl-highlight);
+        background-color: rgb(255 255 255 / 6%);
+        animation: listen 1.2s ease-in-out infinite;
+    }
+
+    // The control just moved on the controller - the cell lights up wherever it is on the board.
+    &.hit { animation: hit 1.6s ease-out; }
+
+    .b-what {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .b-rel {
+        font-size: 0.6rem;
+        opacity: 0.6;
+    }
+
+    .b-ch {
+        margin-left: auto;
+        font-size: 0.62rem;
+        opacity: 0.55;
+
+        &::before { content: "ch "; }
+    }
+
+    .b-clear {
+        position: absolute;
+        right: 0.35rem;
+        visibility: hidden;
+        font-size: 0.75rem;
+        color: var(--secondary-light);
+
+        &:hover { color: var(--text-white); }
+    }
+
+    .b-learn {
+        opacity: 0.3;
+        transition: opacity 150ms;
+    }
+
+    .b-spin { animation: rotate 1.4s linear infinite; }
+}
+
+.map-empty {
+    padding: 2rem 0;
+    text-align: center;
+    font-size: 0.8rem;
+    color: var(--ctrl-highlight-soft);
 }
 
 button {
@@ -92,30 +343,8 @@ button {
         color: var(--text-white);
     }
 
-    &.button-listen {
-        color: var(--primary-light);
-    }
-
-    &.button-delete {
-        color: var(--secondary-light);
-    }
-
-    &.button-listening {
-        color: var(--primary-light);
-        opacity: 1;
-        animation: rotate 2s linear infinite;
-    }
-
     &.refresh-devices {
         color: var(--text-white);
-    }
-
-    &.not-configured {
-        opacity: 0.3;
-
-        &:hover {
-            opacity: 1;
-        }
     }
 }
 
@@ -145,9 +374,12 @@ button {
     }
 }
 
-@keyframes fade-in-out {
-    0% { opacity: 0; }
-    25% { opacity: 1; }
-    60% { opacity: 1; }
-    100% { opacity: 0; }
+@keyframes listen {
+    0%, 100% { box-shadow: 0 0 0 0 transparent; }
+    50% { box-shadow: 0 0 0 3px rgb(255 255 255 / 12%); }
+}
+
+@keyframes hit {
+    0% { background-color: var(--deck-color, var(--ctrl-highlight)); }
+    100% { }
 }

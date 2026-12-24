@@ -7,6 +7,21 @@ namespace Diyokee {
         [AttributeUsage(AttributeTargets.Property)]
         public class DoNotRender : Attribute { }
 
+        // Where a mapping sits in the settings panel, and what it is called there. The panel is
+        // built by reflection like the dispatcher, so this is the only place a mapping's
+        // presentation is decided: a mapping without one still appears, under "Other", with its
+        // property name spelled out. Groups appear in the order their first mapping is declared.
+        // {deck0} and {deck1} in a label become the decks' names.
+        [AttributeUsage(AttributeTargets.Property)]
+        public class Group(string name, string label) : Attribute {
+            public string Name { get; } = name;
+            public string Label { get; } = label;
+
+            // A heading inside the group, for a run of mappings that belong to one thing - the
+            // knobs of one effect.
+            public string? Sub { get; init; }
+        }
+
         // A control that reports where it is, or one that reports how far it has just moved.
         // A platter is the second kind: it has no position to report, only ticks since the last
         // message, so nothing about its value means anything without knowing which kind it is.
@@ -49,62 +64,82 @@ namespace Diyokee {
         }
 
         public class GeneralMapping {
-            public MidiMapping FoldersFilesToggle { get; set; } = new();
-            public MidiMapping BrowseUp { get; set; } = new();
-            public MidiMapping BrowseDown { get; set; } = new();
-            public MidiMapping ExpandFolder { get; set; } = new();
-            public MidiMapping LoadSelectedFileToPlayer0 { get; set; } = new();
-            public MidiMapping LoadSelectedFileToPlayer1 { get; set; } = new();
-            public MidiMapping Gain { get; set; } = new();
-            public MidiMapping Crossfader { get; set; } = new();
+            [Group("Browser", "Folders / files")] public MidiMapping FoldersFilesToggle { get; set; } = new();
+            [Group("Browser", "Scroll up")] public MidiMapping BrowseUp { get; set; } = new();
+            [Group("Browser", "Scroll down")] public MidiMapping BrowseDown { get; set; } = new();
+            [Group("Browser", "Open folder")] public MidiMapping ExpandFolder { get; set; } = new();
+            [Group("Browser", "Load to deck {deck0}")] public MidiMapping LoadSelectedFileToPlayer0 { get; set; } = new();
+            [Group("Browser", "Load to deck {deck1}")] public MidiMapping LoadSelectedFileToPlayer1 { get; set; } = new();
+            [Group("Master", "Gain")] public MidiMapping Gain { get; set; } = new();
+            [Group("Master", "Crossfader")] public MidiMapping Crossfader { get; set; } = new();
         }
 
         public class PlayerMapping {
             public int Index { get; set; } = 0;
-            public MidiMapping PlayPause { get; set; } = new();
-            public MidiMapping Stop { get; set; } = new();
-            public MidiMapping Cue { get; set; } = new();
-            public MidiMapping SnapToBeatMarker { get; set; } = new();
-            public MidiMapping LoadSelectedFile { get; set; } = new();
-            public MidiMapping BpmMatch { get; set; } = new();
-            public MidiMapping Volume { get; set; } = new();
-            public MidiMapping Tempo { get; set; } = new();
-            public MidiMapping EqHi { get; set; } = new();
-            public MidiMapping EqMid { get; set; } = new();
-            public MidiMapping EqLow { get; set; } = new();
-            public MidiMapping Color { get; set; } = new();
-            public MidiMapping TempoUp { get; set; } = new();
-            public MidiMapping TempoDown { get; set; } = new();
-            public MidiMapping LoopJumpLockToggle { get; set; } = new();
-            public MidiMapping LoopToggle { get; set; } = new();
-            public MidiMapping LoopSizeIncrease { get; set; } = new();
-            public MidiMapping LoopSizeDecrease { get; set; } = new();
-            public MidiMapping JumpSizeIncrease { get; set; } = new();
-            public MidiMapping JumpSizeDecrease { get; set; } = new();
-            public MidiMapping JumpForward { get; set; } = new();
-            public MidiMapping JumpBackward { get; set; } = new();
-            public MidiMapping JogWheelForward { get; set; } = new();
-            public MidiMapping JogWheelBackward { get; set; } = new();
+            [Group("Transport", "Play / pause")] public MidiMapping PlayPause { get; set; } = new();
+            [Group("Transport", "Stop")] public MidiMapping Stop { get; set; } = new();
+            [Group("Transport", "Cue")] public MidiMapping Cue { get; set; } = new();
+            [Group("Transport", "Snap to beat")] public MidiMapping SnapToBeatMarker { get; set; } = new();
+            [Group("Transport", "Load selected track")] public MidiMapping LoadSelectedFile { get; set; } = new();
+            [Group("Tempo", "Sync BPM")] public MidiMapping BpmMatch { get; set; } = new();
+            [Group("Mixer", "Volume")] public MidiMapping Volume { get; set; } = new();
+            [Group("Tempo", "Tempo fader")] public MidiMapping Tempo { get; set; } = new();
+            [Group("Mixer", "EQ high")] public MidiMapping EqHi { get; set; } = new();
+            [Group("Mixer", "EQ mid")] public MidiMapping EqMid { get; set; } = new();
+            [Group("Mixer", "EQ low")] public MidiMapping EqLow { get; set; } = new();
+            [Group("Mixer", "Color filter")] public MidiMapping Color { get; set; } = new();
+            [Group("Tempo", "Nudge faster")] public MidiMapping TempoUp { get; set; } = new();
+            [Group("Tempo", "Nudge slower")] public MidiMapping TempoDown { get; set; } = new();
+            [Group("Loops & jumps", "Loop / jump lock")] public MidiMapping LoopJumpLockToggle { get; set; } = new();
+            [Group("Loops & jumps", "Loop on / off")] public MidiMapping LoopToggle { get; set; } = new();
+            [Group("Loops & jumps", "Loop longer")] public MidiMapping LoopSizeIncrease { get; set; } = new();
+            [Group("Loops & jumps", "Loop shorter")] public MidiMapping LoopSizeDecrease { get; set; } = new();
+            [Group("Loops & jumps", "Jump longer")] public MidiMapping JumpSizeIncrease { get; set; } = new();
+            [Group("Loops & jumps", "Jump shorter")] public MidiMapping JumpSizeDecrease { get; set; } = new();
+            [Group("Loops & jumps", "Jump forward")] public MidiMapping JumpForward { get; set; } = new();
+            [Group("Loops & jumps", "Jump back")] public MidiMapping JumpBackward { get; set; } = new();
+            [Group("Platter", "Jog forward (button)")] public MidiMapping JogWheelForward { get; set; } = new();
+            [Group("Platter", "Jog back (button)")] public MidiMapping JogWheelBackward { get; set; } = new();
 
             // The platter proper, as opposed to the two discrete nudges above, which stay for
             // controllers that have no platter. JogTouch is the capacitive top plate, a note on
             // and off; JogWheel is the rotation, a relative CC. Both are picked up by the
             // dispatcher and by the settings UI by property name, like every other mapping.
-            public MidiMapping JogTouch { get; set; } = new();
-            public MidiMapping JogWheel { get; set; } = new();
+            [Group("Platter", "Touch")] public MidiMapping JogTouch { get; set; } = new();
+            [Group("Platter", "Scratch")] public MidiMapping JogWheel { get; set; } = new();
 
             // A platter reports its rotation on two different controls, and which one it uses says
             // what the hand is doing. JogWheel is the one it sends while the top plate is held -
             // the record has been grabbed. JogBend is the one it sends while the plate is free,
             // which is the rim being pushed rather than the record being held.
-            public MidiMapping JogBend { get; set; } = new();
+            [Group("Platter", "Bend (rim)")] public MidiMapping JogBend { get; set; } = new();
+
+            // The deck's effects. The switches toggle on press. The knobs are absolute, like the
+            // EQ. The three beat lengths step through their choices and take whatever the
+            // controller has there: a knob sweeps the choices, an endless encoder steps one per
+            // tick, a button steps forward and wraps - which is why only they are learned by
+            // looking at the control, see MidiControllers.LearnKind.
+            [Group("Effects", "On / off", Sub = "Reverb")] public MidiMapping FxReverb { get; set; } = new();
+            [Group("Effects", "Size", Sub = "Reverb")] public MidiMapping FxReverbSize { get; set; } = new();
+            [Group("Effects", "Tone", Sub = "Reverb")] public MidiMapping FxReverbTone { get; set; } = new();
+            [Group("Effects", "Mix", Sub = "Reverb")] public MidiMapping FxReverbMix { get; set; } = new();
+            [Group("Effects", "On / off", Sub = "Delay")] public MidiMapping FxDelay { get; set; } = new();
+            [Group("Effects", "Time", Sub = "Delay")] public MidiMapping FxDelayTime { get; set; } = new();
+            [Group("Effects", "Feedback", Sub = "Delay")] public MidiMapping FxDelayFeedback { get; set; } = new();
+            [Group("Effects", "Mix", Sub = "Delay")] public MidiMapping FxDelayMix { get; set; } = new();
+            [Group("Effects", "On / off", Sub = "Flanger")] public MidiMapping FxFlanger { get; set; } = new();
+            [Group("Effects", "Rate", Sub = "Flanger")] public MidiMapping FxFlangerRate { get; set; } = new();
+            [Group("Effects", "Resonance", Sub = "Flanger")] public MidiMapping FxFlangerResonance { get; set; } = new();
+            [Group("Effects", "Mix", Sub = "Flanger")] public MidiMapping FxFlangerMix { get; set; } = new();
+            [Group("Effects", "On / off", Sub = "Chopper")] public MidiMapping FxChopper { get; set; } = new();
+            [Group("Effects", "Step", Sub = "Chopper")] public MidiMapping FxChopperStep { get; set; } = new();
         }
 
         public class KeyboardMapping {
-            public MidiMapping Volume { get; set; } = new();
-            public MidiMapping Pitch { get; set; } = new();
-            public MidiMapping FirstKey { get; set; } = new();
-            public MidiMapping LastKey { get; set; } = new();
+            [Group("Keyboard", "Volume")] public MidiMapping Volume { get; set; } = new();
+            [Group("Keyboard", "Pitch bend")] public MidiMapping Pitch { get; set; } = new();
+            [Group("Keyboard", "Lowest key")] public MidiMapping FirstKey { get; set; } = new();
+            [Group("Keyboard", "Highest key")] public MidiMapping LastKey { get; set; } = new();
             [DoNotRender] public MidiMapping TargetPlayer { get; set; } = new(); // TODO: Add UI controls to select target player for keyboard
         }
 
