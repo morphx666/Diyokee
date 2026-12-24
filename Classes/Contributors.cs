@@ -28,6 +28,11 @@ namespace Diyokee {
                 "Smooth scrolling waveforms drawn by the browser",
                 "Moved to .NET 11; Dropbox tracks keep their cache entries when a provider is renamed",
             ]),
+            new("marinogutierrez", "Contributor", "https://github.com/marinogutierrez", [
+                "Tested Diyokee on Apple Silicon with a Traktor Kontrol S8",
+                "macOS fixes: external drives show up in the folder picker and can be browsed from their root",
+                "MIDI fixes: buttons sent on CC 10 now work, and Jump and Tempo Up/Down mappings do something",
+            ]),
         ];
     }
 }
