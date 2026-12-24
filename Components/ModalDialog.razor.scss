@@ -1,5 +1,8 @@
 ﻿.dialog-background {
-    position: absolute;
+    // Fixed, not absolute, for a dialog opened from inside another one: absolute sized it to the
+    // nearest positioned ancestor, so the folder picker of a Library row was cut off at the top,
+    // hiding the external drives. The outer dialog's transform makes that dialog the reference.
+    position: fixed;
     left: 0;
     top: 0;
     width: 100%;
