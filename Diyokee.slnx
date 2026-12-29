@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Diyokee.csproj" />
+  <Project Path="PrepareReleases/PrepareReleases.csproj" />
+</Solution>

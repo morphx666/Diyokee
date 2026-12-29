@@ -3,6 +3,7 @@
 @using System.Globalization
 @using Un4seen.Bass
 @inject IDbContextFactory<CacheDbContext> CacheDbContextFactory;
+@inject IJSRuntime JS
 @implements IDisposable
 
 <ModalDialog Title="Settings" Buttons="dlgButtons" @ref="dialog" Movable=true>
@@ -53,6 +54,82 @@
                 <div class="group">
                     <div class="group-title">Output Routing</div>
                     <AudioMatrix Settings="settings" />
+                </div>
+
+                @* The master output as an MP3 stream. Unlike the routing above this is transactional
+                   like the rest of the dialog: it edits the copy and Save restarts the encoder, since
+                   every restart drops whoever is listening. The status is the live encoder's, not
+                   the copy's, so a port another program holds shows here instead of only in the log. *@
+                <div class="group">
+                    <div class="group-title">Stream</div>
+
+                    @if (Runtime.Platform == Runtime.Platforms.MacApple)
+                    {
+                        <div class="note">The MP3 encoder isn't available on Apple silicon Macs, so Diyokee can't stream from this computer.</div>
+                    }
+                    else
+                    {
+                        <div class="stream-head">
+                            <div class="field">
+                                <InputCheckbox id="stream-enabled" @bind-value="settings.Encoder.Enabled" />
+                                <label for="stream-enabled">Serve the master output as an MP3 stream</label>
+                            </div>
+                            <span class="stream-status @StreamEncoder.State.ToString().ToLowerInvariant()"><i></i>@StreamStatusText</span>
+                        </div>
+
+                        @if (StreamEncoder.State == StreamEncoder.States.Failed)
+                        {
+                            <div class="stream-problem">@StreamEncoder.Error.</div>
+                        }
+
+                        <div class="stream-grid @(settings.Encoder.Enabled ? "" : "dimmed")">
+                            <span class="stream-label">Quality</span>
+                            <div class="segmented" role="radiogroup" aria-label="Bitrate">
+                                @foreach (int bitrate in StreamBitrates)
+                                {
+                                    <button type="button" role="radio" aria-checked="@(settings.Encoder.Bitrate == bitrate ? "true" : "false")"
+                                            class="@(settings.Encoder.Bitrate == bitrate ? "on" : "")" @onclick="() => settings.Encoder.Bitrate = bitrate">@bitrate</button>
+                                }
+                                <span class="unit">kbps</span>
+                            </div>
+
+                            <label class="stream-label" for="stream-port">Port</label>
+                            <div class="stream-endpoint">
+                                <InputNumber id="stream-port" min="1" max="65535" @bind-value="settings.Encoder.Port" />
+                                <label class="stream-label" for="stream-mount">Mount point</label>
+                                <span class="mount">
+                                    <span class="slash">/</span>
+                                    <InputText id="stream-mount" placeholder="stream" @bind-value="settings.Encoder.Url" />
+                                </span>
+                            </div>
+
+                            @if (StreamPortProblem is string problem)
+                            {
+                                <span></span>
+                                <div class="stream-problem">@problem</div>
+                            }
+
+                            <span class="stream-label">Listen at</span>
+                            <div class="stream-urls">
+                                @foreach (var (where, url) in StreamUrls)
+                                {
+                                    <div class="stream-url">
+                                        <span class="where">@where</span>
+                                        <code>@url</code>
+                                        <button type="button" title="Copy the address" @onclick="() => CopyStreamUrl(url)">
+                                            <i class="fa-solid @(copiedStreamUrl == url ? "fa-check" : "fa-copy")"></i>
+                                        </button>
+                                    </div>
+                                }
+                                <div class="note">Any media player can open these. Other devices may need the port allowed through this computer's firewall.</div>
+                            </div>
+                        </div>
+
+                        @if (StreamChanged)
+                        {
+                            <div class="stream-pending"><i class="fa-solid fa-circle-info"></i> Applies when you save. Anyone listening will need to reconnect.</div>
+                        }
+                    }
                 </div>
             </div>
 
@@ -951,8 +1028,16 @@
             SetVuColor(vuColor.Key, vuColor.Value);
         }
 
+        settings.Encoder.Url = NormalizeMountPoint(settings.Encoder.Url);
+        if (StreamPortProblem is not null) settings.Encoder.Port = Program.Settings.Encoder.Port;
+        bool streamChanged = StreamChanged;
+
         Program.Settings = settings;
         Program.MidiControllersProfiles = midiProfiles;
+
+        // After the assignment, since the encoder reads Program.Settings. Only on a change: a
+        // restart drops every listener.
+        if (streamChanged) Program.RestartEncoder();
         await Program.Settings.Save();
         await MidiControllerProfile.SaveAll(Program.MidiControllersProfiles);
 
@@ -965,6 +1050,111 @@
         Close();
 
         await OnSave.InvokeAsync();
+    }
+
+    // ---------------------------------------------------------------- Stream
+
+    // Constant bitrates LAME accepts, from talk radio to as good as MP3 gets.
+    private static readonly int[] StreamBitrates = [96, 128, 160, 192, 256, 320];
+
+    private string? copiedStreamUrl;
+
+    // Resolved once per dialog: it walks the network adapters.
+    private readonly string? networkHost = FindNetworkHost();
+
+    private string StreamStatusText => StreamEncoder.State switch
+    {
+        StreamEncoder.States.Running => "Live",
+        StreamEncoder.States.NoOutput => "No output device",
+        StreamEncoder.States.Failed => "Not running",
+        _ => "Off"
+    };
+
+    private bool StreamChanged
+    {
+        get
+        {
+            Diyokee.Settings.EncoderOptions live = Program.Settings.Encoder, edited = settings.Encoder;
+            return live.Enabled != edited.Enabled
+                || live.Bitrate != edited.Bitrate
+                || live.Port != edited.Port
+                || live.Url != NormalizeMountPoint(edited.Url);
+        }
+    }
+
+    // The console's own port is the likeliest clash, and the one this dialog can actually spot;
+    // anything else holding the port only shows up when the server tries to bind it.
+    private string? StreamPortProblem
+    {
+        get
+        {
+            int port = settings.Encoder.Port;
+            if (port < 1 || port > 65535) return "Choose a port between 1 and 65535.";
+            if (Uri.TryCreate(settings.WebHostUrl, UriKind.Absolute, out Uri? console) && console.Port == port)
+                return $"Port {port} is the one the console itself uses.";
+            return null;
+        }
+    }
+
+    private IEnumerable<(string Where, string Url)> StreamUrls
+    {
+        get
+        {
+            string path = $":{settings.Encoder.Port}/{NormalizeMountPoint(settings.Encoder.Url)}";
+            yield return ("This computer", $"http://localhost{path}");
+            if (networkHost is not null) yield return ("Your network", $"http://{networkHost}{path}");
+        }
+    }
+
+    // The mount point is a URL path, so anything that would need escaping - or that a media player
+    // would mangle - is dropped rather than encoded. An empty one falls back to the default.
+    private static string NormalizeMountPoint(string? mount)
+    {
+        string kept = new((mount ?? "").Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '/').ToArray());
+        kept = kept.Trim('/');
+        return kept.Length == 0 ? "stream" : kept;
+    }
+
+    // The address another device on the LAN reaches this computer at: the IPv4 address of the first
+    // adapter that is up and has a gateway, which leaves out loopback and the virtual switches that
+    // have no route out. Null when there is none - the stream is then only reachable from here.
+    private static string? FindNetworkHost()
+    {
+        try
+        {
+            return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
+                         && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                .Select(n => n.GetIPProperties())
+                .Where(p => p.GatewayAddresses.Any(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+                                                     && !g.Address.Equals(System.Net.IPAddress.Any)))
+                .SelectMany(p => p.UnicastAddresses)
+                .Select(a => a.Address)
+                .FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !System.Net.IPAddress.IsLoopback(a))
+                ?.ToString();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task CopyStreamUrl(string url)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", url);
+        }
+        catch (JSException)
+        {
+            return; // No clipboard outside a secure context; the address is still selectable.
+        }
+
+        copiedStreamUrl = url;
+        StateHasChanged();
+        await Task.Delay(1500);
+        if (copiedStreamUrl == url) copiedStreamUrl = null;
+        StateHasChanged();
     }
 
     private void DeleteProvider(Diyokee.Settings.MediaProvider provider)

@@ -245,7 +245,7 @@ internal class Program {
         // Whatever no entry claimed has dropped out of the matrix. Callers release their splitters
         // first, so by the time we get here nothing is feeding these.
         foreach(var stale in unclaimed) {
-            if(stale.Handle == encoderMixHandle) encoderHandle = encoderMixHandle = 0;  // AUTOFREE takes it with the mixer
+            if(StreamEncoder.IsOn(stale.Handle)) StreamEncoder.Stop();  // before its DSP goes with the mixer
             Bass.BASS_ChannelStop(stale.Handle);
             Bass.BASS_StreamFree(stale.Handle);
         }
@@ -269,23 +269,31 @@ internal class Program {
         SetupEncoder();
     }
 
-    private static int encoderHandle = 0;
-    private static int encoderMixHandle = 0;
+    // Stops the stream and starts it again from Settings.Encoder, for a saved change of port, mount
+    // point or bitrate. Anyone listening is dropped and has to reconnect.
+    public static void RestartEncoder() => SetupEncoder(restart: true);
 
-    // The encoder rides on the first mixer, so it has to be moved when that device is the one
-    // removed - otherwise the stream dies silently along with the mixer it was attached to.
-    private static void SetupEncoder() {
-        if(!Settings.Encoder.Enabled || Runtime.Platform == Runtime.Platforms.MacApple) return;
-        if(BassMixHandles.Count == 0) return;
+    // The stream rides on the master mixer, so it has to be moved when that device is the one
+    // removed - otherwise it dies silently along with the mixer it was attached to.
+    private static void SetupEncoder(bool restart = false) {
+        if(Runtime.Platform == Runtime.Platforms.MacApple) {
+            StreamEncoder.Stop(StreamEncoder.States.Unsupported);
+            return;
+        }
+        if(!Settings.Encoder.Enabled) {
+            StreamEncoder.Stop(StreamEncoder.States.Off);
+            return;
+        }
+        // BassMixHandles is ordered MainOutputDevice ++ MonitorDevice, so with no master device
+        // the first mixer is a monitor - and streaming the cue is worse than not streaming.
+        if(Settings.Audio.MainOutputDevice.Count == 0 || BassMixHandles.Count == 0) {
+            StreamEncoder.Stop(StreamEncoder.States.NoOutput);
+            return;
+        }
 
-        int target = BassMixHandles.First().Handle;
-        if(encoderHandle != 0 && encoderMixHandle == target) return;
-
-        if(encoderHandle != 0) BassEnc.BASS_Encode_Stop(encoderHandle);
-
-        encoderMixHandle = target;
-        encoderHandle = BassEnc_Mp3.BASS_Encode_MP3_Start(target, $"-b{Settings.Encoder.Bitrate}", BASSEncode.BASS_ENCODE_NOHEAD | BASSEncode.BASS_ENCODE_AUTOFREE, null, IntPtr.Zero);
-        _ = BassEnc.BASS_Encode_ServerInit(encoderHandle, $"{Settings.Encoder.Port}/{Settings.Encoder.Url}", 16384 / 2, 16384, BASSEncodeServer.BASS_ENCODE_SERVER_DEFAULT, null, IntPtr.Zero);
+        AudioDevice master = Settings.Audio.MainOutputDevice[0];
+        Bass.BASS_SetDevice(GetDeviceIndexByName(master.Name));
+        StreamEncoder.Attach(BassMixHandles[0].Handle, master, Bass.BASS_GetInfo()?.speakers ?? 2, Settings.Encoder, restart);
     }
 
     public static int GetDeviceIndexByName(string name) {
