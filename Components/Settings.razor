@@ -1101,7 +1101,10 @@
         get
         {
             string path = $":{settings.Encoder.Port}/{NormalizeMountPoint(settings.Encoder.Url)}";
-            yield return ("This computer", $"http://localhost{path}");
+            // 127.0.0.1 rather than localhost: Firefox would not play the stream from localhost
+            // (it answers there - curl gets it over ::1), and an address is exempt from whatever
+            // a browser does to that name, such as upgrading it to https.
+            yield return ("This computer", $"http://127.0.0.1{path}");
             if (networkHost is not null) yield return ("Your network", $"http://{networkHost}{path}");
         }
     }
