@@ -9,7 +9,6 @@ not on it, please open an issue.
 - Scratching with a hand on the platter is not yet reliable on every controller - some report the touch on and off again while you are still turning, which can drop the scratch mid-gesture
 - Resting your palm on the platter to stop the track dead only lands if the controller happens to report the touch while the platter is already still
 - Scratching with the mouse is looser than scratching on a controller - the gesture goes through the browser and the render cycle before it reaches the audio engine
-- The MIDI section of the settings dialog is crowded and hard to read
 - Only one MIDI controller can be used at a time, and Diyokee holds its input port exclusively while it runs, so nothing else can capture from it
 - Diyokee reads `settings.json` and `controllers/*.json` only at startup, so close it before editing either by hand: while it runs, the next change to any setting overwrites `settings.json`, and pressing Save in the settings dialog overwrites both
 - A track that fails to open says nothing on screen; only the log mentions it
