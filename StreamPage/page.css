@@ -1,0 +1,295 @@
+/* The page the stream's listeners see. The colour variables are the console's, with app.css's
+   defaults; the DJ's theme is written over them when the page is served. */
+
+@font-face {
+    font-family: "Montserrat";
+    src: url("/_page/montserrat.ttf") format("truetype");
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "JetBrains Mono";
+    src: url("/_page/jetbrains-mono.ttf") format("truetype");
+    font-weight: 100 800;
+    font-display: swap;
+}
+
+:root {
+    --app-background-color: #111;
+    --panel-background-color-dark-dark: #222;
+    --panel-background-color-dark: #333;
+    --panel-background-color-light: #444;
+    --text-white: #ccc;
+    --text-gray: #999;
+    --primary-light: #00ceff;
+    --live: #83fa1b;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+
+    font: 400 16px/1.4 "Montserrat", system-ui, sans-serif;
+    color: var(--text-white);
+    background: var(--app-background-color);
+}
+
+header, main, footer {
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding-left: max(24px, env(safe-area-inset-left));
+    padding-right: max(24px, env(safe-area-inset-right));
+}
+
+/* ---------------------------------------------------------------- top */
+
+header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 20px;
+}
+
+.brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 600;
+}
+
+.air {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: var(--text-gray);
+}
+
+.air i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--panel-background-color-light);
+}
+
+.air.on { color: var(--text-white); }
+.air.on i { background: var(--live); box-shadow: 0 0 8px var(--live); }
+
+/* ---------------------------------------------------------------- decks */
+
+main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-top: 32px;
+    padding-bottom: 32px;
+}
+
+/* One or two of these, in deck order. The row grows open and shut, so a track coming into the mix
+   pushes the other aside instead of the page jumping. */
+.deck {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 600ms ease, opacity 600ms ease;
+}
+
+.deck.closed { grid-template-rows: 0fr; opacity: 0; }
+
+.deck-body {
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    opacity: calc(0.5 + 0.5 * var(--level, 1));
+    transition: opacity 900ms linear;
+}
+
+.deck-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 32px;
+}
+
+.names { min-width: 0; }
+
+.title {
+    font-size: clamp(28px, 5.4vw, 60px);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    padding-bottom: 0.08em;
+}
+
+.artist {
+    margin-top: 8px;
+    font-size: clamp(18px, 2.4vw, 26px);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.album { margin-top: 4px; color: var(--text-gray); overflow-wrap: anywhere; }
+
+dl { display: flex; gap: 28px; flex: none; text-align: right; }
+dt { font-size: 13px; color: var(--text-gray); }
+dd { font: 500 24px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+
+.wave {
+    position: relative;
+    height: clamp(72px, 14vh, 132px);
+    margin-top: 24px;
+}
+
+.wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wave .ahead { opacity: 0.32; }
+.wave .played { clip-path: inset(0 calc(100% - var(--at, 0%)) 0 0); }
+
+.wave .head {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--at, 0%);
+    width: 2px;
+    margin-left: -1px;
+    background: var(--text-white);
+}
+
+.times {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8px;
+    font: 400 14px/1.4 var(--mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-gray);
+}
+
+/* Two at once: both give up some size, and the strip between them shows how the mix is split. */
+#decks.mixing .title { font-size: clamp(24px, 3.8vw, 40px); -webkit-line-clamp: 2; }
+#decks.mixing .artist { font-size: clamp(16px, 2vw, 20px); }
+#decks.mixing .wave { height: clamp(56px, 10vh, 92px); margin-top: 16px; }
+
+.blend {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 28px 0;
+    font-size: 14px;
+    color: var(--text-gray);
+}
+
+.blend-bar {
+    flex: 1;
+    display: flex;
+    gap: 3px;
+    height: 6px;
+}
+
+.blend-bar i {
+    flex: 1 1 0;
+    min-width: 3px;
+    border-radius: 3px;
+    transition: flex-grow 900ms linear;
+}
+
+#empty {
+    font-size: clamp(20px, 3vw, 30px);
+    font-weight: 500;
+    text-align: center;
+    text-wrap: balance;
+    color: var(--text-gray);
+}
+
+/* ---------------------------------------------------------------- player */
+
+footer {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px 28px;
+    padding-top: 16px;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    background: var(--app-background-color);
+}
+
+footer::before {
+    content: "";
+    position: absolute;
+    inset: 0 24px auto;
+    height: 1px;
+    background: var(--panel-background-color-dark);
+}
+
+#play {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-width: 172px;
+    height: 52px;
+    padding: 0 26px 0 20px;
+
+    font: 600 17px/1 "Montserrat", system-ui, sans-serif;
+    color: var(--app-background-color);
+    background: var(--text-white);
+    border: 0;
+    border-radius: 26px;
+    cursor: pointer;
+    transition: background-color 150ms;
+}
+
+#play:hover { background: color-mix(in srgb, var(--text-white), #fff 40%); }
+#play svg { width: 24px; height: 24px; fill: currentColor; }
+.icon-stop, body:not([data-state="stopped"]) .icon-play { display: none; }
+body:not([data-state="stopped"]) .icon-stop { display: block; }
+
+.volume { display: inline-flex; align-items: center; gap: 10px; }
+.volume svg { width: 22px; height: 22px; fill: var(--text-gray); }
+.volume input { width: 140px; height: 28px; accent-color: var(--text-white); cursor: pointer; }
+
+.direct { margin-left: auto; font-size: 14px; color: var(--text-gray); }
+.direct a { font-family: var(--mono); color: var(--text-white); text-underline-offset: 3px; overflow-wrap: anywhere; }
+
+:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 3px; border-radius: 4px; }
+#play:focus-visible { border-radius: 26px; }
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+    .deck-head { flex-direction: column; align-items: stretch; gap: 14px; }
+    dl { text-align: left; }
+    dl > div { display: flex; align-items: baseline; gap: 8px; }
+    dd { font-size: 18px; }
+    #play { flex: 1; }
+    .direct { margin-left: 0; width: 100%; }
+}
+
+@media (max-width: 400px) {
+    .volume input { width: 96px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+}

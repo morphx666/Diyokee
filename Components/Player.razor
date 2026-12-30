@@ -1055,6 +1055,8 @@
             Program.Logger.LogError($"Error creating stream ({r.Message}): {r.Error}");
         }
 
+        if(!MinimalMode) SetLoader();
+
         trackGain = Math.Pow(10, (File.HasReplayGain ? File.ReplayGain : -2) / 20.0);
         ApplyTrackVolume(faderVolume!.Value);
         SetGain(gain.fVolume);
@@ -1356,6 +1358,65 @@
     public void Dispose() {
         lock(livePlayers) livePlayers.Remove(this);
         Effects.Detach();
+    }
+
+    // ---------------------------------------------------------------- the stream's page
+
+    // Who loaded what each deck is playing. Not always the component on screen: refreshing the
+    // console replaces that one while the audio plays on, and the new one is not told the track.
+    // The one that loaded it keeps the track and the playhead, so it is kept here until another
+    // track goes on the deck.
+    private static readonly List<Player> loaders = [];
+    private DFile? loadedFile;
+
+    private void SetLoader() {
+        loadedFile = File;
+        lock(loaders) {
+            loaders.RemoveAll(p => p.Settings.Name == Settings.Name);
+            loaders.Add(this);
+        }
+    }
+
+    // The decks the stream's listeners can hear, in deck order.
+    public static List<NowPlaying.Deck> DecksOnAir() {
+        Player[] players;
+        lock(loaders) players = [.. loaders];
+
+        List<NowPlaying.Deck> decks = [];
+        PlayerSettings[] slots = Program.Settings.Playback.Players;
+        for(int slot = 0; slot < slots.Length; slot++) {
+            NowPlaying.Deck? deck = players.FirstOrDefault(p => p.Settings.Name == slots[slot].Name)?.OnAir(slot, slots[slot].Color);
+            if(deck != null) decks.Add(deck);
+        }
+        return decks;
+    }
+
+    // Whether the deck is playing and how loud is asked of the mixer, which is right whichever
+    // component last touched it.
+    private NowPlaying.Deck? OnAir(int slot, string color) {
+        // File is what was last asked for, which a playing deck may have refused (LockOnPlay). The
+        // same track is taken from it all the same, for having any edits made since.
+        DFile? file = File?.Filename == loadedFile?.Filename ? File : loadedFile;
+        int splitter = masterSplitterHandle;
+        if(file == null || splitter == 0) return null;
+        if(BassMix.BASS_Mixer_ChannelIsActive(splitter) != BASSActive.BASS_ACTIVE_PLAYING) return null;
+
+        double level = StreamEncoder.LevelOf(splitter);
+        if(level < NowPlaying.AudibleLevel) return null;
+
+        PrivacyModes privacy = Program.Settings.Playback.PrivacyMode;
+        bool named = privacy != PrivacyModes.Full;
+        string key = AdjustedKey;
+        if(key != "") key = keyTools.ConvertTo(key, Program.Settings.KeyNotation);
+
+        return new(NowPlaying.IdOf(slot, file.Filename),
+                   NowPlaying.Redact(file.Title, privacy),
+                   NowPlaying.Redact(file.Artist, privacy),
+                   named ? NowPlaying.Redact(file.Album, privacy) : "",
+                   named && file.Year > 0 ? file.Year.ToString() : "",
+                   Math.Round(AdjustedBPM, 1), key,
+                   PositionSeconds, LengthSeconds, TrackSpeed(),
+                   level, color, Peaks);
     }
 
     // ---------------------------------------------------------------- effects

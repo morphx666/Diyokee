@@ -1,10 +1,14 @@
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using Microsoft.AspNetCore.Connections;
 using Un4seen.Bass;
 using Un4seen.Bass.AddOn.Enc;
 using Un4seen.Bass.AddOn.EncMp3;
+using Un4seen.Bass.AddOn.Mix;
 
 namespace Diyokee {
-    // The master output as an MP3 stream any media player can tune in to (Settings.Encoder).
+    // The master output as an MP3 stream any media player can tune in to (Settings.Encoder). This is
+    // the audio side; what it encodes goes out through Classes/StreamServer.cs.
     //
     // The output mixers have eight channels, so the audio matrix can route a deck to any speaker,
     // and LAME takes one or two. Started on the mixer itself, as it used to be, the encoder fails
@@ -13,7 +17,7 @@ namespace Diyokee {
     // downmix of the speakers the master is routed to, picked out with the row layout
     // Player.GetSpeakersMatrix writes. The encoding itself is queued off the mixer's thread.
     public static class StreamEncoder {
-        public enum States { Off, Running, Unsupported, NoOutput, Failed }
+        public enum States { Off, Running, NoOutput, Failed }
 
         // What the stream is doing right now, for the settings dialog: the settings only say what
         // was asked for, and a port another program holds is otherwise news only to the log.
@@ -33,6 +37,7 @@ namespace Diyokee {
         private sealed record Downmix(int[] Left, int[] Right);
 
         private static readonly DSPPROC Proc = Feed;
+        private static readonly ENCODEPROCEX Encoded = (_, _, buffer, length, _, _) => StreamServer.Broadcast(buffer, length);
 
         private static int mixer, dsp, feed, encoder, mixerChannels;
         private static bool isFloat;
@@ -74,7 +79,10 @@ namespace Diyokee {
                 return;
             }
 
-            encoder = BassEnc_Mp3.BASS_Encode_MP3_Start(feed, $"-b{options.Bitrate}", BASSEncode.BASS_ENCODE_NOHEAD | BASSEncode.BASS_ENCODE_QUEUE, null, IntPtr.Zero);
+            // Loads bassenc, which on a Mac bassenc_mp3 only finds if it is already in the process.
+            BassEnc.BASS_Encode_GetVersion();
+
+            encoder = BassEnc_Mp3.BASS_Encode_MP3_Start(feed, $"-b{options.Bitrate}", BASSEncode.BASS_ENCODE_NOHEAD | BASSEncode.BASS_ENCODE_QUEUE, Encoded, IntPtr.Zero);
             if(encoder == 0) {
                 BASSError error = Bass.BASS_ErrorGetCode();
                 Stop();
@@ -82,15 +90,15 @@ namespace Diyokee {
                 return;
             }
 
-            // Returns the port it bound, or 0. BUSY is the common failure: another program - or a
-            // second copy of Diyokee - already has the port.
-            if(BassEnc.BASS_Encode_ServerInit(encoder, $"{options.Port}/{options.Url}", 16384 / 2, 16384, BASSEncodeServer.BASS_ENCODE_SERVER_DEFAULT, null, IntPtr.Zero) == 0) {
-                BASSError error = Bass.BASS_ErrorGetCode();
+            // The common failure: another program - or a second copy of Diyokee - already has the port.
+            try {
+                StreamServer.Start(options.Port, options.Url, options.Bitrate);
+            } catch(Exception ex) {
                 Stop();
-                Fail(error switch {
-                    BASSError.BASS_ERROR_BUSY => $"Port {options.Port} is already in use by another program",
-                    BASSError.BASS_ERROR_ILLPARAM => $"Port {options.Port} or mount point \"{options.Url}\" is not valid",
-                    _ => $"The stream server could not start on port {options.Port} ({error})"
+                Fail(ex switch {
+                    AddressInUseException => $"Port {options.Port} is already in use by another program",
+                    SocketException { SocketErrorCode: SocketError.AccessDenied } => $"This computer does not allow Diyokee to use port {options.Port}",
+                    _ => $"The stream server could not start on port {options.Port} ({ex.Message})"
                 });
                 return;
             }
@@ -114,6 +122,7 @@ namespace Diyokee {
             if(dsp != 0) Bass.BASS_ChannelRemoveDSP(mixer, dsp);
             if(encoder != 0) BassEnc.BASS_Encode_Stop(encoder);
             if(feed != 0) Bass.BASS_StreamFree(feed);
+            StreamServer.Stop();
             mixer = dsp = feed = encoder = 0;
 
             State = state;
@@ -124,6 +133,25 @@ namespace Diyokee {
             State = States.Failed;
             Error = error;
             Program.Logger.LogError(error);
+        }
+
+        // How loud a deck is in the stream, 0 to 1: the volume its splitter was given on the speakers
+        // the stream is taken from. Asked of the mixer, not of the deck's faders, because after a
+        // browser refresh those are drawn afresh while the audio carries on as it was.
+        public static double LevelOf(int splitter) {
+            int channels = mixerChannels;
+            int inputs = Bass.BASS_ChannelGetInfo(splitter)?.chans ?? 0;
+            if(channels == 0 || inputs == 0) return 0;
+
+            float[,] matrix = new float[channels, inputs];
+            if(!BassMix.BASS_Mixer_ChannelGetMatrix(splitter, matrix)) return 0;
+
+            Downmix mix = downmix;
+            double level = 0;
+            foreach(int row in mix.Left.Concat(mix.Right)) {
+                for(int input = 0; input < inputs; input++) level = Math.Max(level, matrix[row, input]);
+            }
+            return Math.Min(level, 1);
         }
 
         private static Downmix BuildDownmix(AudioDevice device, int deviceSpeakers, int channels) {

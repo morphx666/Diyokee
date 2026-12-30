@@ -74,6 +74,7 @@ internal class Program {
         Logger = app.Logger;
         Logger.LogInformation("Setting up BASS...");
         InitBASS(workingDirectory);
+        StreamServer.Assets = app.Environment.WebRootFileProvider;
         ReconcileAudioDevices();
 
         app.Logger.LogInformation("Validating Cache Database...");
@@ -276,10 +277,6 @@ internal class Program {
     // The stream rides on the master mixer, so it has to be moved when that device is the one
     // removed - otherwise it dies silently along with the mixer it was attached to.
     private static void SetupEncoder(bool restart = false) {
-        if(Runtime.Platform == Runtime.Platforms.MacApple) {
-            StreamEncoder.Stop(StreamEncoder.States.Unsupported);
-            return;
-        }
         if(!Settings.Encoder.Enabled) {
             StreamEncoder.Stop(StreamEncoder.States.Off);
             return;
