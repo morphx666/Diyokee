@@ -1027,6 +1027,7 @@
 
         Program.Settings = settings;
         Program.MidiControllersProfiles = midiProfiles;
+        Program.Mixer.ApplySettings();
 
         // After the assignment, since the encoder reads Program.Settings. Only on a change: a
         // restart drops every listener.

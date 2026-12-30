@@ -7,6 +7,7 @@
 @using Un4seen.Bass.AddOn.Fx
 @inject IDbContextFactory<CacheDbContext> CacheDbContextFactory;
 @inject IJSRuntime JS
+@implements IDisposable
 
 <div class="files-container">
     <div class="spinner" style="@(providerIsBusy ? "" : "display: none")">
@@ -75,10 +76,6 @@
         @ref="trackProperties" />
 }
 
-<script>
-    scrollFilesViewTop = () => document.querySelector(".files-scrollable").scrollTo({ top: 0 });
-</script>
-
 @code {
     private List<DFile> files = [];
     private string lastRelativePath = "-";
@@ -114,9 +111,9 @@
     [Parameter]
     public EventCallback<DFile> SelectedFileChanged { get; set; }
 
-    // A listed file's data has arrived, for a deck that already has that track loaded.
+    // A listed file has been analysed or edited, for a deck that already has that track loaded.
     [Parameter]
-    public EventCallback<DFile> FileAnalyzed { get; set; }
+    public EventCallback<DFile> FileUpdated { get; set; }
 
     [Parameter]
     public EventCallback TrackSettingsDialogOpened { get; set; }
@@ -206,41 +203,66 @@
 
         analyzedFilesCount = 0;
         analyzingTask = Task.Run(async () => {
-            // One file at a time, on one context. This used to hand an async lambda to
-            // List.ForEach, which binds to Action<T> - so every file was analyzed at once, with
-            // nothing awaiting any of them, against a DbContext that is not thread safe. The
-            // teardown then ran and disposed that context while they were all still in flight,
-            // and a second pass over the same folder would miss the cache and insert again.
-            await using CacheDbContext cache = await CacheDbContextFactory.CreateDbContextAsync();
-
+            // One pass at a time in the whole application, not just in this list: a page that is
+            // reloaded starts over while the pass of the one before it is still finishing its last
+            // file, and two passes over a new folder would both insert its tracks.
+            await analysis.WaitAsync(cancellationToken);
             try {
-                foreach(DFile file in files.ToList()) { // Snapshot: SortFilesList() replaces the list
-                    if(cancellationToken.IsCancellationRequested) break;
-
-                    await AnalyzeFile(file, cache, false);
-                    file.IsPlaceholder = false;
-                    await InvokeAsync(() => FileAnalyzed.InvokeAsync(file));
-
-                    if(++analyzedFilesCount % 10 == 0) await cache.SaveChangesAsync();
-                    await InvokeAsync(StateHasChanged);
-                }
-
-                await cache.SaveChangesAsync(); // Whatever the last batch of 10 did not cover
-            } catch(Exception ex) {
-                Program.Logger.LogError($"Error analyzing files: {ex.Message}");
+                await AnalyzeListedFiles(cancellationToken);
             } finally {
-                isSearching = false;
-                searchButtonIcon = "fa-magnifying-glass";
-                analyzedFilesCount = 0;
-
-                SortFilesList();
-                await InvokeAsync(StateHasChanged);
+                analysis.Release();
             }
         }, cancellationToken);
 
         if(files.Count > 0 && selectedFile == "") {
             await ChangeSelectedFile(files[0]);
             await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private static readonly SemaphoreSlim analysis = new(1, 1);
+
+    private volatile bool disposed;
+
+    // The pass stops after the file it is on, and saves what it has.
+    public void Dispose() {
+        disposed = true;
+        try {
+            cancellationTokenSource?.Cancel();
+        } catch(ObjectDisposedException) {          // between two passes
+        }
+    }
+
+    private async Task AnalyzeListedFiles(CancellationToken cancellationToken) {
+        // One file at a time, on one context. This used to hand an async lambda to
+        // List.ForEach, which binds to Action<T> - so every file was analyzed at once, with
+        // nothing awaiting any of them, against a DbContext that is not thread safe. The
+        // teardown then ran and disposed that context while they were all still in flight,
+        // and a second pass over the same folder would miss the cache and insert again.
+        await using CacheDbContext cache = await CacheDbContextFactory.CreateDbContextAsync();
+
+        try {
+            foreach(DFile file in files.ToList()) { // Snapshot: SortFilesList() replaces the list
+                if(cancellationToken.IsCancellationRequested) break;
+
+                await AnalyzeFile(file, cache, false);
+                file.IsPlaceholder = false;
+                if(!disposed) await InvokeAsync(() => FileUpdated.InvokeAsync(file));
+
+                if(++analyzedFilesCount % 10 == 0) await cache.SaveChangesAsync();
+                if(!disposed) await InvokeAsync(StateHasChanged);
+            }
+
+            await cache.SaveChangesAsync(); // Whatever the last batch of 10 did not cover
+        } catch(Exception ex) {
+            Program.Logger.LogError($"Error analyzing files: {ex.Message}");
+        } finally {
+            isSearching = false;
+            searchButtonIcon = "fa-magnifying-glass";
+            analyzedFilesCount = 0;
+
+            SortFilesList();
+            if(!disposed) await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -424,6 +446,7 @@
         if(index >= 0) files[index] = file;
 
         await InvokeAsync(StateHasChanged);
+        await FileUpdated.InvokeAsync(file);
         await SelectedFileChanged.InvokeAsync(file);
     }
 

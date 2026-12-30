@@ -1,22 +1,5 @@
 {
   "profiles": {
-    "https": {
-      "commandName": "Project",
-      "launchBrowser": true,
-      "launchUrl": "https://xfx.no-ip.org:5001/",
-      "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
-      },
-      "applicationUrl": "https://xfx.no-ip.org:5001/",
-      "dotnetRunMessages": true
-    },
-    "IIS Express": {
-      "commandName": "IISExpress",
-      "launchBrowser": true,
-      "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
-      }
-    },
     "http": {
       "commandName": "Project",
       "launchBrowser": true,
@@ -27,6 +10,13 @@
       "applicationUrl": "http://localhost:5001/",
       "dotnetRunMessages": true,
       "sqlDebugging": false
+    },
+    "IIS Express": {
+      "commandName": "IISExpress",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
     }
   },
   "iisSettings": {
@@ -34,7 +24,7 @@
     "anonymousAuthentication": true,
     "iisExpress": {
       "applicationUrl": "http://localhost:52968/",
-      "sslPort": 44376
+      "sslPort": 0
     }
   }
 }

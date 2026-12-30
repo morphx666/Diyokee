@@ -255,48 +255,6 @@
     <div class="filename ellipsis">@edit.Filename</div>
 </ModalDialog>
 
-<script>
-    // Opens a dropdown in place. The list is `position: fixed` (see ModalDialog.razor.scss), so it
-    // has to be put under its input by hand. Nothing here may scroll anything but the list itself:
-    // this used to call scrollIntoView(), which also scrolls every ancestor - the dialog body
-    // included - and that is what shoved the whole form upwards.
-    placeAutocomplete = (attempt = 0) => {
-        // The list only gains `show` once Blazor's render lands, which can be after this call.
-        const list = document.querySelector(".field .autocomplete.show");
-        if(list === null) {
-            if(attempt < 20) window.setTimeout(() => placeAutocomplete(attempt + 1), 50);
-            return;
-        }
-
-        // A fixed element inside a transformed ancestor is positioned against that ancestor, not
-        // the viewport. Measure where (0, 0) actually lands instead of assuming either.
-        // Anchored on the input, not its container: the notation input carries a left margin, so
-        // the container starts a few pixels to the left of the box the user actually sees.
-        const input = list.parentElement.querySelector("input") ?? list.parentElement;
-        const anchor = input.getBoundingClientRect();
-        list.style.top = "0px";
-        list.style.left = "0px";
-        const origin = list.getBoundingClientRect();
-        list.style.top = `${anchor.bottom - origin.top}px`;
-        list.style.left = `${anchor.left - origin.left}px`;
-
-        // At least as wide as the box, wider only when an item needs it. The scrollbar is laid
-        // over a fit-content width rather than added to it, so whatever it hides is added back.
-        list.style.width = "";
-        list.style.minWidth = `${anchor.width}px`;
-        const hidden = list.scrollWidth - list.clientWidth;
-        if(hidden > 0) list.style.width = `${list.offsetWidth + hidden}px`;
-
-        list.style.visibility = "visible";
-
-        const selected = list.querySelector(".item.selected");
-        if(selected !== null) list.scrollTop = selected.offsetTop;
-
-        // The field owns the blur that closes the list, so it needs the focus.
-        list.closest(".field")?.focus({ preventScroll: true });
-    }
-</script>
-
 @code {
     private ModalDialog dialog = default!;
     private Player? player = default!;

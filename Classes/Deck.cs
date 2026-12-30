@@ -29,8 +29,8 @@ public sealed record HeadSample(double Position, double Rate, double StampMs);
 
 // One deck: its track, its audio chain, and everything that can be set on it - volume, tempo, EQ,
 // filter and key, loop, jump, sync, effects. It knows nothing about Blazor or the browser.
-// Components/Player.razor draws one and hands it the clicks, MainConsole hands it the MIDI, and
-// tools/decktest runs one with no page at all.
+// Classes/Mixer.cs owns the two that play and hands them the MIDI, Components/Player.razor draws one
+// and hands it the clicks, and tools/decktest runs them with no page at all.
 //
 // A view keeps no copy of any of this. It reads the properties when it renders, and the events say
 // when to: Changed for anything a control shows, Ticked and LevelsChanged for what moves by itself.
@@ -116,8 +116,8 @@ public sealed class Deck : IDisposable {
     // ---------------------------------------------------------------- what it is and what it holds
 
     // The slot in the settings this deck belongs to: its name and colour, and where the loop, jump
-    // and effect settings are kept. Set again by the view, because saving the settings dialog
-    // replaces the whole settings object.
+    // and effect settings are kept. Set again by the mixer when the settings dialog is saved,
+    // because that replaces the whole settings object.
     public PlayerSettings Settings { get; set; }
 
     // The deck to sync to. None for the Track Properties preview.
@@ -179,7 +179,7 @@ public sealed class Deck : IDisposable {
     public event Action? GridChanged;
 
     // One view failing - a page that is closing, say - must not stop the deck or the other views.
-    private static void Raise(Action? handlers) {
+    internal static void Raise(Action? handlers) {
         foreach(Action handler in Delegate.EnumerateInvocationList(handlers)) {
             try {
                 handler();
@@ -204,6 +204,15 @@ public sealed class Deck : IDisposable {
     private volatile DeckStates state = DeckStates.Empty;
     public DeckStates State => state;
     public bool IsPlaying => state == DeckStates.Playing;
+
+    // Playing, with the setting on that keeps a playing deck from being given another track.
+    public bool IsLocked => IsPlaying && Program.Settings.Playback.LockOnPlay;
+
+    // Held while a control is put onto the audio chain, because a page, the controller and the mixer
+    // can all move controls at once: without it two moves could interleave and leave the audio on
+    // the older one. Only ever around BASS calls - never while a track opens or a view is told, and
+    // no audio callback or platter event takes it.
+    private readonly Lock controls = new();
 
     private void SetState(DeckStates value) {
         if(state == value) return;
@@ -753,7 +762,9 @@ public sealed class Deck : IDisposable {
 
     private void ApplyTrackVolume(double value) {
         trackVolume = value;
-        if(faderHandle != 0) Bass.BASS_FXSetParameters(faderHandle, new BASS_BFX_VOLUME { fVolume = (float)value });
+        lock(controls) {
+            if(faderHandle != 0) Bass.BASS_FXSetParameters(faderHandle, new BASS_BFX_VOLUME { fVolume = (float)trackVolume });
+        }
         SetAudioMatrixVolume();
     }
 
@@ -778,10 +789,11 @@ public sealed class Deck : IDisposable {
         // The fader is a percentage change and the warp is a multiplier on the resulting rate, so
         // they compose rather than add: pulling the fader on a warped track still gives the same
         // proportional change it would on any other.
-        double rate = (1.0 + ReScaleTempoFader()) * warpFactor;
-        double tempo = (rate - 1.0) * 100.0;
-
-        bool r = Bass.BASS_ChannelSetAttribute(tempoHandle, BASSAttribute.BASS_ATTRIB_TEMPO, (float)tempo);
+        lock(controls) {
+            double rate = (1.0 + ReScaleTempoFader()) * warpFactor;
+            double tempo = (rate - 1.0) * 100.0;
+            Bass.BASS_ChannelSetAttribute(tempoHandle, BASSAttribute.BASS_ATTRIB_TEMPO, (float)tempo);
+        }
         if(Program.Settings.Playback.SyncPlayersBpm) {
             // FIXME: Implement necessary checks to avoid infinite recursion
             //Other?.SyncBpmToOther();
@@ -876,23 +888,25 @@ public sealed class Deck : IDisposable {
     }
 
     private void ApplyEqValues() {
-        // Low
-        eqParams.lBand = 0;
-        eqParams.fCenter = eqProfile.Low;
-        eqParams.fGain = (float)(EqLow * 30 - 15);
-        Bass.BASS_FXSetParameters(eqHandle, eqParams);
+        lock(controls) {
+            // Low
+            eqParams.lBand = 0;
+            eqParams.fCenter = eqProfile.Low;
+            eqParams.fGain = (float)(EqLow * 30 - 15);
+            Bass.BASS_FXSetParameters(eqHandle, eqParams);
 
-        // Mid
-        eqParams.lBand = 1;
-        eqParams.fCenter = eqProfile.Mid;
-        eqParams.fGain = (float)(EqMid * 30 - 15);
-        Bass.BASS_FXSetParameters(eqHandle, eqParams);
+            // Mid
+            eqParams.lBand = 1;
+            eqParams.fCenter = eqProfile.Mid;
+            eqParams.fGain = (float)(EqMid * 30 - 15);
+            Bass.BASS_FXSetParameters(eqHandle, eqParams);
 
-        // Hi
-        eqParams.lBand = 2;
-        eqParams.fCenter = eqProfile.Hi;
-        eqParams.fGain = (float)(EqHi * 30 - 15);
-        Bass.BASS_FXSetParameters(eqHandle, eqParams);
+            // Hi
+            eqParams.lBand = 2;
+            eqParams.fCenter = eqProfile.Hi;
+            eqParams.fGain = (float)(EqHi * 30 - 15);
+            Bass.BASS_FXSetParameters(eqHandle, eqParams);
+        }
     }
 
     // The filter reads FilterColor for itself, on the audio thread.
@@ -966,12 +980,15 @@ public sealed class Deck : IDisposable {
     public void Reload(DFile file) {
         File = file;
         SetParameters();
+        Raise(Changed);
     }
 
     public void FinishLoad() {
         SetState(DeckStates.Loading);        // whatever was pressed since BeginLoad was for the old track
 
         FreeStreams();
+        Peaks = [];                          // or the last track's waveform stays up until the new one's is unpacked
+        BeatMarkers = [];
 
         if(File == null) return;
 
@@ -1288,25 +1305,9 @@ public sealed class Deck : IDisposable {
     }
 
     // ---------------------------------------------------------------- the stream's page
-    // The decks the stream's listeners can hear, in deck order.
-    public static List<NowPlaying.Deck> DecksOnAir() {
-        Deck[] live;
-        lock(liveDecks) live = [.. liveDecks];
-
-        List<NowPlaying.Deck> onAir = [];
-        PlayerSettings[] slots = Program.Settings.Playback.Players;
-        for(int slot = 0; slot < slots.Length; slot++) {
-            // More than one browser can have the console open, each with decks of its own.
-            NowPlaying.Deck? deck = live.Where(d => !d.MinimalMode && d.Settings.Name == slots[slot].Name)
-                                        .Select(d => d.OnAir(slot, slots[slot].Color))
-                                        .FirstOrDefault(d => d != null);
-            if(deck != null) onAir.Add(deck);
-        }
-        return onAir;
-    }
 
     // Whether the deck is playing and how loud is asked of the mixer, which is what is heard.
-    private NowPlaying.Deck? OnAir(int slot, string color) {
+    public NowPlaying.Deck? OnAir(int slot) {
         DFile? file = File;
         int splitter = masterSplitterHandle;
         if(file == null || splitter == 0) return null;
@@ -1327,7 +1328,7 @@ public sealed class Deck : IDisposable {
                    named && file.Year > 0 ? file.Year.ToString() : "",
                    Math.Round(AdjustedBPM, 1), key,
                    PositionSeconds, LengthSeconds, TrackSpeed(),
-                   level, color, Peaks);
+                   level, Settings.Color, Peaks);
     }
 
     // ---------------------------------------------------------------- effects
@@ -1363,7 +1364,7 @@ public sealed class Deck : IDisposable {
 
     public void ToggleFx(FxUnits unit) {
         Effects.SetOn(unit, !Effects.IsOn(unit));
-        FxChanged?.Invoke();
+        Raise(FxChanged);
     }
 
     // Every change to an effect's controls comes through here - the FX panel and MIDI both - so the
@@ -1383,7 +1384,7 @@ public sealed class Deck : IDisposable {
             case FxKnobs.FlangerResonance: fx.FlangerResonance = value; Effects.Flanger.Resonance = value; break;
             case FxKnobs.FlangerMix: fx.FlangerMix = value; Effects.Flanger.Mix = value; break;
         }
-        FxChanged?.Invoke();
+        Raise(FxChanged);
     }
 
     public static double[] FxStepperChoices(FxSteppers stepper) => stepper switch {
@@ -1423,7 +1424,7 @@ public sealed class Deck : IDisposable {
             case FxSteppers.FlangerRate: fx.FlangerBeats = beats; Effects.Flanger.Beats = beats; break;
             case FxSteppers.ChopperStep: fx.ChopperStepBeats = beats; Effects.Chopper.StepBeats = beats; break;
         }
-        FxChanged?.Invoke();
+        Raise(FxChanged);
     }
 
     // A value that is not one of the choices - a hand-edited settings file - counts as the nearest.
@@ -1447,10 +1448,14 @@ public sealed class Deck : IDisposable {
     }
 
     private void ApplyPitch(double semiTones) {
-        pitch.fSemitones = (float)semiTones;
-        if(pitchHandle == 0) return;
-        // Not BASS.NET's own overload: it sends the Windows layout everywhere. See PitchShiftParams.
-        if(PitchShiftParams.Set(pitchHandle, pitch)) {
+        bool accepted;
+        lock(controls) {
+            pitch.fSemitones = (float)semiTones;
+            if(pitchHandle == 0) return;
+            // Not BASS.NET's own overload: it sends the Windows layout everywhere. See PitchShiftParams.
+            accepted = PitchShiftParams.Set(pitchHandle, pitch);
+        }
+        if(accepted) {
             pitchFailing = false;
         } else if(!pitchFailing) {
             pitchFailing = true;
@@ -1459,9 +1464,10 @@ public sealed class Deck : IDisposable {
     }
 
     public void SetGain(float value) {
-        gain.fVolume = value;
-        if(gainHandle == 0) return;
-        Bass.BASS_FXSetParameters(gainHandle, gain);
+        lock(controls) {
+            gain.fVolume = value;
+            if(gainHandle != 0) Bass.BASS_FXSetParameters(gainHandle, gain);
+        }
     }
 
     private float[,] GetSpeakersMatrix(int deviceIndex) {
@@ -1610,12 +1616,12 @@ public sealed class Deck : IDisposable {
     }
 
     public bool SetParameters() {
-        Peaks = [];
-        BeatMarkers = [];
-
         if(File == null) return false;
-        Peaks = File.WaveformUnZipped.Split('|').Select(p => double.TryParse(p, out var result) ? result : 0).ToArray();
-        MaxPeak = Peaks.Max();
+
+        // Published once it is ready: a deck takes on its track's edited data while it plays.
+        double[] peaks = File.WaveformUnZipped.Split('|').Select(p => double.TryParse(p, out var result) ? result : 0).ToArray();
+        MaxPeak = peaks.Max();
+        Peaks = peaks;
 
         WaveformWidth = Peaks.Length * WaveformBarWidth;
         beatsPerSecond = File!.BPM / 60.0;
@@ -1846,6 +1852,10 @@ public sealed class Deck : IDisposable {
     }
 
     private void SetAudioMatrixVolume() {
+        lock(controls) ApplyAudioMatrixVolume();
+    }
+
+    private void ApplyAudioMatrixVolume() {
         if(File == null) return;
 
         // Cueing a deck with nowhere to cue it to. This used to return, which left the main outputs

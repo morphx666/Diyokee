@@ -84,7 +84,7 @@ namespace Diyokee {
             // Order within a bucket is the order the sweep visited them in - General, then each
             // player, then Keyboard - because more than one mapping legitimately matches a single
             // event and every one of them is dispatched. The XDJ-RR profile relies on that:
-            // BrowseUp and BrowseDown are both controller 79, told apart by value in MainConsole.
+            // BrowseUp and BrowseDown are both controller 79, told apart by value in Mixer.Midi.cs.
             foreach(PropertyInfo prop in MappingProperties(typeof(MidiControllerProfile.GeneralMapping))) {
                 Add(profile.General, prop, "general", t => t switch {
                     BASSMIDIEvent.MIDI_EVENT_NOTE => MatchOn.Parameter,
@@ -153,7 +153,23 @@ namespace Diyokee {
             }
         }
 
+        private readonly Lock starting = new();
+        private long lastEventAt = Environment.TickCount64;
+
+        // Opens the controller again if it has been silent for a while. A page asks for this as it
+        // opens, which is what picks up a controller that was plugged in, or unplugged and plugged
+        // back, since. Not while it is in use: reopening it loses what arrives meanwhile, and that
+        // could be the release of something held or the end of a fader's travel.
+        private const int IdleMs = 10_000;
+        public void StartIfIdle() {
+            if(Environment.TickCount64 - Interlocked.Read(ref lastEventAt) >= IdleMs) Start();
+        }
+
         public void Start() {
+            lock(starting) Open();
+        }
+
+        private void Open() {
             // Indexing [0] here threw ArgumentOutOfRangeException whenever no profiles were loaded
             // - which the settings dialog can produce, since deleting the last profile is allowed
             // - and it ran before the null check below could supply the empty profile that check
@@ -171,6 +187,7 @@ namespace Diyokee {
             midiStream = BassMidi.BASS_MIDI_StreamCreate(16, 0, 0);
 
             midiProc = (device, time, buffer, length, user) => {
+                Interlocked.Exchange(ref lastEventAt, Environment.TickCount64);
                 byte[] bytes = new byte[length];
                 System.Runtime.InteropServices.Marshal.Copy(buffer, bytes, 0, length);
 

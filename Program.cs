@@ -2,6 +2,7 @@ using Diyokee;
 using Diyokee.Components;
 using Diyokee.Data;
 using Diyokee.MediaProviders;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.EntityFrameworkCore;
 using System.Diagnostics;
 using Un4seen.Bass;
@@ -19,6 +20,9 @@ internal class Program {
     public static Diyokee.Settings Settings = new();
     public static List<MidiControllerProfile> MidiControllersProfiles = [];
     public static MidiTools MidiTools = new();
+
+    // The decks. Made once BASS is up, and there for as long as the application runs.
+    public static Mixer Mixer = null!;
 
     private static async Task Main(string[] args) {
         string workingDirectory = AppDomain.CurrentDomain.RelativeSearchPath ?? AppDomain.CurrentDomain.BaseDirectory;
@@ -39,11 +43,7 @@ internal class Program {
             int kestrelPort = 5001;
             string[] tokens = Settings.WebHostUrl.Split(":");
             if(tokens.Length > 2 && int.TryParse(tokens[2], out int port)) kestrelPort = port;
-            serverOptions.ListenAnyIP(kestrelPort, listenOptions => {
-                if(File.Exists(Settings.CertFile)) {
-                    listenOptions.UseHttps(Settings.CertFile, Settings.CertPassword);
-                }
-            });
+            serverOptions.ListenAnyIP(kestrelPort);
         });
 
         if(Settings.WebHostUrl != "") {
@@ -54,6 +54,8 @@ internal class Program {
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddServerSideBlazor();
         builder.Services.AddScoped<UiBusyState>();
+        builder.Services.AddScoped<ConsoleConnection>();
+        builder.Services.AddScoped<CircuitHandler>(services => services.GetRequiredService<ConsoleConnection>());
 
 #if DEBUG
         builder.Services.AddSassCompiler();
@@ -71,6 +73,10 @@ internal class Program {
         StreamServer.Assets = app.Environment.WebRootFileProvider;
         ReconcileAudioDevices();
 
+        Mixer = new Mixer();
+        MidiTools.OnMidiEvent += Mixer.HandleMidiEvent;
+        MidiTools.Start();
+
         app.Logger.LogInformation("Validating Cache Database...");
         using(IServiceScope? scope = app.Services.CreateScope()) {
             using(CacheDbContext? context = scope.ServiceProvider.GetService<CacheDbContext>()) {
@@ -85,10 +91,9 @@ internal class Program {
 
         if(!app.Environment.IsDevelopment()) {
             app.UseExceptionHandler("/Error", createScopeForErrors: true);
-            app.UseHsts();
         }
-        if(File.Exists(Settings.CertFile)) app.UseHttpsRedirection();
 
+        app.Use(new ConsoleSessions().Guard);
         app.UseAntiforgery();
         app.MapStaticAssets();
 

@@ -6,6 +6,7 @@
 @using static Diyokee.DFile
 @using System.Runtime.CompilerServices
 @inject IJSRuntime JS
+@inject ConsoleConnection Connection
 @implements IAsyncDisposable
 
 <MouseSupport OnMouseEvent="@HandleMouseEvent">
@@ -431,7 +432,24 @@
         };
     }
 
+    protected override void OnInitialized() => Connection.Lost += LetGo;
+
+    // The button coming up is what normally ends a scratch or a drag of the overview, and a page
+    // that closes or loses its connection halfway never says so.
+    private void LetGo() {
+        if(!IsMouseDown) return;
+        IsMouseDown = false;
+        if(Mode == Modes.Full) Deck?.ReleaseOverview();
+        if(scratching) {
+            scratching = false;
+            Deck?.EndScratch();
+        }
+    }
+
     public async ValueTask DisposeAsync() {
+        Connection.Lost -= LetGo;
+        LetGo();
+
         if(module == null) return;
         try {
             if(attached && canvas != null) await module.InvokeVoidAsync("detach", canvas.CanvasReference);

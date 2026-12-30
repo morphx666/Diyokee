@@ -13,7 +13,7 @@ namespace Diyokee {
     // It is a host of its own rather than a route on the console's, because the console has no
     // login: whoever can open it can work the decks. This port is the one that gets shared, so
     // nothing but what Handle lists can be reached through it. Having the page and the audio on one
-    // origin also means one port to open, and no https page refused an http stream.
+    // origin also means one port to open.
     //
     // It serves the audio itself, rather than leaving that to BASS's own server, for the same
     // reason: BASS would need a second port.
@@ -54,8 +54,7 @@ namespace Diyokee {
             bytesPerSecond = bitrate * 1000 / 8;
             burstBytes = Math.Max(BurstSeconds * bytesPerSecond, MinBurstBytes);
 
-            // Empty, so it picks up none of the console's configuration: not its urls, not its
-            // certificate, not its logging.
+            // Empty, so it picks up none of the console's configuration: not its urls, not its logging.
             WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new());
             builder.WebHost.UseKestrelCore().ConfigureKestrel(options => {
                 options.AddServerHeader = false;

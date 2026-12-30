@@ -1,7 +1,11 @@
+using System.Net;
+using System.Net.NetworkInformation;
 using Diyokee;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Un4seen.Bass;
 using Un4seen.Bass.AddOn.Fx;
+using Un4seen.Bass.AddOn.Midi;
 using App = global::Program;
 
 // Correctness tests for Classes/Deck.cs: a whole deck - engine, effects, tempo stream, splitters
@@ -417,8 +421,179 @@ internal static class DeckTest {
         Thread.Sleep(200);
         Check("it does not play and its loops have ended", after == 0 && !gone.IsPlaying);
 
+        MixerChecks(track, other);
+        SessionChecks();
+
         Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) FAILED.");
         return failures == 0 ? 0 : 1;
+    }
+
+    // A page as the mixer sees one.
+    sealed class FakePage : IConsolePage {
+        public bool TakesMidi { get; set; } = true;
+        public bool Snap => true;
+        public Deck? PreviewDeck => null;
+        public int Browsed, Displacements;
+        public Deck? Asked;
+        public void ToggleFoldersFiles() { }
+        public void ExpandFolder() { }
+        public void Browse(int direction) => Browsed += direction;
+        public void LoadSelectedFile(Deck deck) => Asked = deck;
+        public void Displaced() => Displacements++;
+    }
+
+    static void MixerChecks(DFile track, DFile other) {
+        // ------------------------------------------------------------------ 11
+        Console.WriteLine("[11] The mixer, with no page");
+        Mixer mixer = new();
+        Deck a = mixer.DeckA, b = mixer.DeckB;
+        Check("each deck knows the other", a.Other == b && b.Other == a);
+
+        // Three asked for at once: the first is already opening, the second is overtaken.
+        Task[] loads = [mixer.Load(a, track), mixer.Load(a, other), mixer.Load(a, track)];
+        Task.WaitAll(loads);
+        Check("the last of several loads wins", a.File == track && a.State == DeckStates.Stopped, $"{a.File?.Title}, {a.State}");
+        mixer.Load(b, other).Wait();
+        Until(() => a.HasBeats && b.HasBeats);
+        Thread.Sleep(80);
+
+        a.SeekSeconds(5);
+        a.SetTempo(0.3);
+        a.Play(false);
+        Thread.Sleep(300);
+        mixer.Load(a, other).Wait();
+        Check("a playing deck keeps its track while Lock on Play is on", a.File == track && a.IsPlaying);
+
+        DFile edited = (DFile)track.Clone();
+        edited.BPM = 126;
+        double before = a.PositionSeconds;
+        mixer.Refresh(edited).Wait();
+        Check("an edited copy is taken on without stopping", a.File == edited && a.IsPlaying && a.PositionSeconds >= before && a.PositionSeconds < before + 1);
+        Check("and leaves the controls alone", a.TempoFader == 0.3);
+        mixer.Refresh(track).Wait();
+
+        int told = 0;
+        void Count() => told++;
+        mixer.Changed += Count;
+        mixer.SetCrossfader(0.25);
+        mixer.SetCrossfader(0.25);
+        mixer.SetGain(0.4);
+        Check("a control tells the views once per change", told == 2, $"{told}");
+        mixer.AutoCrossfade(-1);
+        Check("the automatic crossfade goes all the way", Until(() => mixer.Crossfader == 1, 4000), $"{mixer.Crossfader}");
+        mixer.AutoCrossfade(+1);
+        Thread.Sleep(100);
+        mixer.AutoCrossfade(-1);
+        Check("a second one takes over from the first", Until(() => mixer.Crossfader == 1, 1500), $"{mixer.Crossfader}");
+        mixer.Changed -= Count;
+
+        // Two hands on one control and a third on its neighbours: nothing throws or sticks.
+        Task[] hands = [.. Enumerable.Range(0, 3).Select(n => Task.Run(() => {
+            for(int i = 0; i <= 300; i++) {
+                a.SetTrackVolume((i * 7 + n) % 100 / 100.0);
+                a.SetEqLow((i * 3 + n) % 100 / 100.0);
+                a.SetTempo((i + n) % 100 / 100.0);
+                mixer.SetCrossfader((i * 5 + n) % 100 / 100.0);
+            }
+        }))];
+        Check("three hands on the controls at once do no harm", Task.WaitAll(hands, 20_000) && a.IsPlaying);
+        a.SetTempo(0.5);
+        Near("and it still plays at speed", SpeedOf(a, 800), 1, 0.08);
+
+        // ------------------------------------------------------------------ 12
+        Console.WriteLine("[12] The controller, with no page and with one");
+        static BASS_MIDI_EVENT Cc(int value) => new() { eventtype = BASSMIDIEvent.MIDI_EVENT_CONTROL, param = value << 8 | 20 };
+        void Midi(string what, string section, int value) => mixer.HandleMidiEvent(what, section, new() { Parameter = Cc(value).param }, Cc(value), 0);
+
+        Midi("Stop", "player0", 127);
+        Check("stops a deck", !a.IsPlaying);
+        Midi("PlayPause", "player0", 127);
+        Midi("PlayPause", "player0", 0);
+        Check("starts it, once per press", a.IsPlaying);
+        Midi("Volume", "player1", 0);
+        Midi("Crossfader", "general", 0);
+        Check("moves the faders", b.TrackVolume == 0 && mixer.Crossfader == 1);
+        Midi("LoadSelectedFile", "player1", 127);
+        Midi("BrowseDown", "general", 127);
+        Check("does nothing for what needs a page", b.File == other);
+
+        FakePage first = new(), second = new();
+        mixer.Attach(first);
+        Midi("BrowseDown", "general", 127);
+        Midi("LoadSelectedFile", "player1", 127);
+        Check("asks the page for it when there is one", first.Browsed == 1 && first.Asked == b);
+        mixer.Attach(second);
+        mixer.Detach(first);
+        Check("a newer page takes over, and the older one closing does not matter", first.Displacements == 1 && mixer.Page == second);
+        second.TakesMidi = false;
+        Midi("Stop", "player0", 127);
+        Check("the open settings dialog keeps the controller off the decks", a.IsPlaying);
+        mixer.Detach(second);
+        Midi("Stop", "player0", 127);
+        Check("until its page closes", !a.IsPlaying);
+
+        a.Dispose();
+        b.Dispose();
+    }
+
+    sealed class Clock : TimeProvider {
+        public DateTimeOffset Now = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    static void SessionChecks() {
+        // ------------------------------------------------------------------ 13
+        Console.WriteLine("[13] Who may open the console");
+        Clock clock = new();
+        ConsoleSessions sessions = new(clock);
+        IPAddress server = IPAddress.Parse("192.168.250.1");
+
+        (ConsoleSessions.Verdicts Verdict, string Who) Id(string address) => sessions.Identify(IPAddress.Parse(address), server);
+        ConsoleSessions.Verdicts Enter(string address) => sessions.Enter(IPAddress.Parse(address), server, out _);
+
+        Check("this computer is one user by any of its addresses",
+              new[] { "127.0.0.1", "::1", "::ffff:127.0.0.1", "192.168.250.1", "::ffff:192.168.250.1" }.All(x => Id(x).Who == ConsoleSessions.ThisComputer));
+        IPAddress? own = NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up)
+            .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(x => x.Address).FirstOrDefault(x => !IPAddress.IsLoopback(x));
+        if(own != null) Check("including one read from its network cards", sessions.Identify(own, server).Who == ConsoleSessions.ThisComputer);
+        Check("another computer is known by its address, however it is written", Id("::ffff:192.168.250.7").Who == "192.168.250.7");
+        Check("an address from outside is refused", Id("203.0.113.9").Verdict == ConsoleSessions.Verdicts.Outside
+                                                    && Id("2001:db8::9").Verdict == ConsoleSessions.Verdicts.Outside
+                                                    && Id("172.32.0.1").Verdict == ConsoleSessions.Verdicts.Outside);
+        Check("a neighbour is asked to use IPv4", Id("fe80::1234:5678:9abc:def0").Verdict == ConsoleSessions.Verdicts.NeedsIPv4);
+
+        Check("the first computer gets in", Enter("192.168.250.7") == ConsoleSessions.Verdicts.Welcome);
+        IDisposable tab = sessions.Connect("192.168.250.7")!;
+        IDisposable tab2 = sessions.Connect("192.168.250.7")!;
+        clock.Now += TimeSpan.FromHours(1);
+        Check("and keeps its place while connected", Enter("192.168.250.8") == ConsoleSessions.Verdicts.Full && Enter("127.0.0.1") == ConsoleSessions.Verdicts.Full);
+        tab.Dispose();
+        tab.Dispose();
+        clock.Now += TimeSpan.FromMinutes(1);
+        Check("a second tab is not a second user, and keeps the place too", Enter("192.168.250.8") == ConsoleSessions.Verdicts.Full);
+        tab2.Dispose();
+        clock.Now += TimeSpan.FromSeconds(1);
+        Check("a reload does not lose it", Enter("192.168.250.8") == ConsoleSessions.Verdicts.Full && Enter("192.168.250.7") == ConsoleSessions.Verdicts.Welcome);
+        clock.Now += ConsoleSessions.Grace;
+        Check("it is free soon after the last tab closes", Enter("192.168.250.8") == ConsoleSessions.Verdicts.Welcome);
+
+        // The middleware, with a request that has come from each.
+        (int Status, bool Reached, string Body) Ask(string from, string path) {
+            DefaultHttpContext http = new();
+            http.Request.Method = "GET";
+            http.Request.Path = path;
+            http.Connection.RemoteIpAddress = IPAddress.Parse(from);
+            http.Connection.LocalIpAddress = server;
+            http.Response.Body = new MemoryStream();
+            bool reached = false;
+            sessions.Guard(http, _ => { reached = true; return Task.CompletedTask; }).Wait();
+            http.Response.Body.Position = 0;
+            return (http.Response.StatusCode, reached, new StreamReader(http.Response.Body).ReadToEnd());
+        }
+        Check("whoever holds the place reaches the page", Ask("192.168.250.8", "/").Reached && Ask("192.168.250.8", "/_blazor").Reached);
+        var refused = Ask("192.168.250.9", "/");
+        Check("another gets a plain page saying why", !refused.Reached && refused.Status == 403 && refused.Body.Contains("already in use") && refused.Body.Contains("Try again"));
+        Check("and no way round it", !Ask("192.168.250.9", "/_blazor/negotiate").Reached && !Ask("203.0.113.9", "/").Reached);
     }
 
     // A click on every beat over a quiet tone, with the analysis the file browser would have done.

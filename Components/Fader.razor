@@ -69,6 +69,14 @@
         if(updateState) await InvokeAsync(StateHasChanged);
     }
 
+    // Moves it to where the thing it controls already is, without reporting it as a change.
+    public void Show(double value) {
+        if(Value == value) return;
+        Value = value;
+        UpdateRange();
+        StateHasChanged();
+    }
+
     private void UpdateRange() {
         if(Value >= DefaultValue) {
             rangeTop = (1 - Value) * faderSize + gutterOffsetTop;

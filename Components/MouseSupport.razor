@@ -10,35 +10,6 @@
         @ChildContent
 </div>
 
-<script>
-    var parentElement = null;
-
-    handleMouseDown = (e, element) => {
-        parentElement = element;
-        document.addEventListener('mousemove', handleMouseMove);
-        document.addEventListener('mouseup', handleMouseUp);
-        document.body.style.userSelect = 'none';
-        // "e" here is the .NET MouseEventArgs serialized back out to us, not a DOM event, so it
-        // carries no timeStamp. performance.now() shares its time origin with event.timeStamp,
-        // which keeps the deltas measured against the moves that follow valid.
-        parentElement.invokeMethodAsync("UpdateMousePositionAsync", e.clientX, e.clientY, e.button, performance.now());
-    }
-
-    handleMouseMove = (e) => {
-        if(parentElement != null) {
-            parentElement.invokeMethodAsync("UpdateMousePositionAsync", e.clientX, e.clientY, e.button, e.timeStamp);
-        }
-    }
-
-    handleMouseUp = (e) => {
-        document.removeEventListener('mousemove', handleMouseMove);
-        document.removeEventListener('mouseup', handleMouseUp);
-        document.body.style.userSelect = 'auto';
-        parentElement.invokeMethodAsync("UpdateMousePositionAsync", e.clientX, e.clientY, -1, e.timeStamp);
-        parentElement = null;
-    }
-</script>
-
 @code {
     [Parameter]
     public RenderFragment ChildContent { get; set; } = default!;

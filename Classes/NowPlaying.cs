@@ -29,7 +29,7 @@ namespace Diyokee {
             lock(snapshotLock) {
                 long now = Environment.TickCount64;
                 if(snapshotAt == long.MinValue || now - snapshotAt > 200) {
-                    snapshot = Diyokee.Deck.DecksOnAir();
+                    snapshot = Program.Mixer?.OnAir() ?? [];
                     snapshotAt = now;
                 }
                 return snapshot;

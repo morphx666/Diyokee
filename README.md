@@ -7,6 +7,7 @@ A work in progress, DJ mixing webapp with streaming support, where the UI runs o
 
 The controls are the usual ones. What is worth knowing:
 
+- The music does not depend on the page: reload it, or close it and come back, and the decks are as you left them - still playing.
 - Load a track by dragging it onto a player or selecting it and clicking <img src="https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/wwwroot/images/readme/eject.svg" width="12">, or with `Shift+Ctrl+A` / `Shift+Ctrl+B`. `Shift+Ctrl+S` opens Settings.
 - **Holding `Shift` suppresses beat snapping** wherever it would otherwise apply - setting the cue, jumping, dragging the playhead.
 - Faders and knobs take the scroll wheel as well as click and drag.

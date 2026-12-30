@@ -49,6 +49,13 @@
         if(updateState) await InvokeAsync(StateHasChanged);
     }
 
+    // Moves it to where the thing it controls already is, without reporting it as a change.
+    public void Show(double value) {
+        if(Value == value) return;
+        Value = value;
+        StateHasChanged();
+    }
+
     public string GetPointerCss() {
         double angle = (Value - 0) * (angleRange - (-angleRange)) / (1 - 0) + (-angleRange);
         return $"transform: rotate({angle}deg)";

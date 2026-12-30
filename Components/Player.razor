@@ -1,6 +1,7 @@
 @using Diyokee
 @using static Diyokee.Settings
 @inject UiBusyState Busy
+@inject ConsoleConnection Connection
 @implements IDisposable
 
 @* Draws one Deck (Classes/Deck.cs) and hands it the clicks. Nothing about the deck is kept here:
@@ -9,7 +10,7 @@
 @* data-drop makes this a place to drop a track: Files.razor.js reads it. The Track Properties preview
    is not one. *@
 <div class="player-container"
-     data-drop="@(MinimalMode ? null : IsLocked ? "locked" : "open")"
+     data-drop="@(MinimalMode ? null : Deck.IsLocked ? "locked" : "open")"
      data-drop-label="@(MinimalMode ? null : DropLabel)"
      @ondrop="() => FileDropped.InvokeAsync()">
     @if(!MinimalMode) {
@@ -86,7 +87,7 @@
             <i class="fa-solid fa-stop"></i>
         </div>
         <div class="button-3d icon"
-             @onmousedown="HandlePlayClick"
+             @onmousedown="HandleCueDown"
              @onmouseup="HandleStopAndSnapClick">
             <i class="fa-solid fa-forward-step"></i>
         </div>
@@ -95,8 +96,8 @@
         </div>
         @if(!MinimalMode) {
             <div class="button-3d icon" @onmouseup="HandleRequestedFileCue"><i class="fa-solid fa-eject"></i></div>
-            <div class="button-3d icon" @onmouseup="HandleSyncBPMToOtherPlayer"><i class='fa-solid fa-music'></i><i class="fa-solid fa-arrow-left small-arrow"></i><span>@(OtherPlayer?.Settings.Name ?? "")</span></div>
-            <div class="button-3d icon" @onmouseup="HandleSyncKeyToOtherPlayer"><i class='fa-solid fa-key'></i><i class="fa-solid fa-arrow-left small-arrow"></i><span>@(OtherPlayer?.Settings.Name ?? "")</span></div>
+            <div class="button-3d icon" @onmouseup="HandleSyncBPMToOtherPlayer"><i class='fa-solid fa-music'></i><i class="fa-solid fa-arrow-left small-arrow"></i><span>@(Deck.Other?.Settings.Name ?? "")</span></div>
+            <div class="button-3d icon" @onmouseup="HandleSyncKeyToOtherPlayer"><i class='fa-solid fa-key'></i><i class="fa-solid fa-arrow-left small-arrow"></i><span>@(Deck.Other?.Settings.Name ?? "")</span></div>
             <div class="sync-adjust">
                 <span>SYNC</span>
                 <div class="sync-buttons">
@@ -160,12 +161,15 @@
 
     private readonly KeyTools keyTools = new();
 
-    // Made with the page and gone with it.
-    public Deck Deck { get; private set; } = null!;
-
-    // The track wanted on this deck. What is on it is Deck.File.
+    // The deck to draw, one of the mixer's. Without one - in the Track Properties preview - it makes
+    // its own, which goes with it.
     [Parameter]
-    public DFile File { get; set; } = null!;
+    public Deck Deck { get; set; } = null!;
+    private bool ownsDeck;
+
+    // For the preview: the track wanted on its own deck. The mixer loads the other two.
+    [Parameter]
+    public DFile? File { get; set; }
 
     [Parameter]
     public EventCallback RequestedFileCue { get; set; }
@@ -176,9 +180,6 @@
     // A track from the file list was dropped on this deck.
     [Parameter]
     public EventCallback FileDropped { get; set; }
-
-    [Parameter]
-    public Player? OtherPlayer { get; set; } = null;
 
     [Parameter]
     public bool MinimalMode { get; set; } = false;
@@ -249,8 +250,27 @@
         if(e.Button == 0) Deck.Stop(false);
     }
 
+    // Two buttons act for as long as they are held: the cue and the SYNC arrows.
+    private bool cueHeld;
+    private bool syncHeld;
+
+    private void HandleCueDown(MouseEventArgs e) {
+        if(e.Button != 0) return;
+        cueHeld = true;
+        HandlePlayClick(e);
+    }
+
     private void HandleStopAndSnapClick(MouseEventArgs e) {
-        if(e.Button == 0) Deck.Stop(true);
+        if(e.Button != 0) return;
+        cueHeld = false;
+        Deck.Stop(true);
+    }
+
+    // As if they had been let go: the page has closed or lost its connection, and the deck plays on.
+    private void LetGo() {
+        if(cueHeld) Deck.Stop(true);
+        if(syncHeld) Deck.ResetTempo();
+        cueHeld = syncHeld = false;
     }
 
     private void HandleSnapToClosestBeatMarker(MouseEventArgs e) {
@@ -270,24 +290,30 @@
     }
 
     private void SlowDown(MouseEventArgs e) {
-        if(e.Button == 0) Deck.SlowDown();
+        if(e.Button != 0) return;
+        syncHeld = true;
+        Deck.SlowDown();
     }
 
     private void SpeedUp(MouseEventArgs e) {
-        if(e.Button == 0) Deck.SpeedUp();
+        if(e.Button != 0) return;
+        syncHeld = true;
+        Deck.SpeedUp();
     }
 
     private void ResetTempo(MouseEventArgs e) {
-        if(e.Button == 0) Deck.ResetTempo();
+        // Only after a press: a button that comes up here having gone down elsewhere would put the
+        // tempo back to wherever it was the last time.
+        if(e.Button != 0 || !syncHeld) return;
+        syncHeld = false;
+        Deck.ResetTempo();
     }
 
     private void ToggleSendToMonitor(MouseEventArgs e) {
         if(e.Button == 0) Deck.ToggleSendToMonitor();
     }
 
-    private bool IsLocked => Deck.IsPlaying && Program.Settings.Playback.LockOnPlay;
-
-    private string DropLabel => IsLocked ? "Locked while playing"
+    private string DropLabel => Deck.IsLocked ? "Locked while playing"
                               : Deck.IsPlaying ? $"Replace the track playing on {Settings.Name}"
                               : $"Load on {Settings.Name}";
 
@@ -345,7 +371,9 @@
     protected override void OnInitialized() {
         base.OnInitialized();
 
-        Deck = new Deck(Settings, MinimalMode, Metronome);
+        ownsDeck = Deck == null;
+        Deck ??= new Deck(Settings, MinimalMode, Metronome);
+        Connection.Lost += LetGo;
         Deck.Changed += HandleChanged;
         Deck.Ticked += HandleTick;
         Deck.LevelsChanged += HandleLevels;
@@ -357,20 +385,23 @@
         Deck.Ticked -= HandleTick;
         Deck.LevelsChanged -= HandleLevels;
         Deck.GridChanged -= HandleGridChanged;
-        Deck.Dispose();
+        Connection.Lost -= LetGo;
+        LetGo();
+        if(ownsDeck) Deck.Dispose();
     }
 
     protected override async Task OnParametersSetAsync() {
         await base.OnParametersSetAsync();
 
+        // The mixer looks after its own decks.
+        if(!ownsDeck) return;
         Deck.Settings = Settings;
-        Deck.Other = OtherPlayer?.Deck;
 
         if(File != null) {
             if(lastFilename == File.Filename) {
                 Deck.Reload(File);
             } else {
-                if(IsLocked) return;
+                if(Deck.IsLocked) return;
 
                 lastFilename = File.Filename;
                 Deck.BeginLoad(File);
