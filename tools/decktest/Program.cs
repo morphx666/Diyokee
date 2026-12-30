@@ -1,0 +1,989 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.WebSockets;
+using Diyokee;
+using Diyokee.Data;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Un4seen.Bass;
+using Un4seen.Bass.AddOn.Fx;
+using Un4seen.Bass.AddOn.Midi;
+using Newtonsoft.Json;
+using App = global::Program;
+using AppSettings = Diyokee.Settings;
+using PlayerSettings = Diyokee.Settings.PlayerSettings;
+
+// Correctness tests for Classes/Deck.cs: a whole deck - engine, effects, tempo stream, splitters
+// and mixer - loaded, played, looped, scratched and synced with no browser and no page anywhere.
+// Run from the repo root:
+//
+//     dotnet run --project tools/decktest/decktest.csproj
+//
+// It plays into BASS's "no sound" device, which consumes audio in real time and makes none, so it
+// is silent and takes about as long as the playing it checks. The groups that do not depend on each
+// other therefore run at the same time, each part in a process of its own; to run one alone, name it:
+// first, second, mixer, sharing.
+//
+// Positions are checked against the clock with a tolerance, because that is what a deck is played
+// by; the frame-exact checks on the engine itself are in tools/enginetest.
+//
+// Exits non-zero if any check fails.
+
+internal static class DeckTest {
+    const int Rate = 44100;
+    const double Bpm = 120;
+    const double Beat = 60 / Bpm;
+    const double Downbeat = 0.5;
+    const string Silent = "No sound";
+
+    static int failures;
+
+    static void Check(string what, bool ok, string detail = "") {
+        if(!ok) failures++;
+        Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}{(detail != "" ? $"  ({detail})" : "")}");
+    }
+
+    static void Near(string what, double actual, double expected, double tolerance) {
+        Check(what, Math.Abs(actual - expected) <= tolerance, $"{actual:0.000}, expected {expected:0.000} ± {tolerance:0.000}");
+    }
+
+    static bool Until(Func<bool> condition, int ms = 3000) {
+        long deadline = Environment.TickCount64 + ms;
+        while(Environment.TickCount64 < deadline) {
+            if(condition()) return true;
+            Thread.Sleep(2);
+        }
+        return condition();
+    }
+
+    // How fast the heard position moves, measured over a stretch of real time.
+    static double SpeedOf(Deck deck, int ms = 1500) {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        double from = deck.PositionSeconds;
+        Thread.Sleep(ms);
+        return (deck.PositionSeconds - from) / clock.Elapsed.TotalSeconds;
+    }
+
+    static Deck NewDeck(int slot = 0) => new(App.Settings.Playback.Players[slot]);
+
+    // A deck with a track on it, ready to play.
+    static Deck Loaded(DFile file, int slot = 0) {
+        Deck deck = NewDeck(slot);
+        deck.Load(file);
+        Until(() => deck.HasBeats);
+        Thread.Sleep(80);              // for the jump to the downbeat, which follows the grid
+        return deck;
+    }
+
+    static readonly string[] Parts = ["first", "second", "mixer", "sharing"];
+    static string part = "";
+
+    static int Main(string[] args) {
+        Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+        if(args.Length == 0) return RunAll();
+        part = args[0];
+        if(!Parts.Contains(part)) {
+            Console.WriteLine($"There is no part called {part}: {string.Join(", ", Parts)}");
+            return 2;
+        }
+        App.Logger = NullLogger.Instance;
+        App.Settings.EqualizerProfiles.Add(new() { Name = "Test", Low = 70, Mid = 1000, Hi = 13000 });
+        App.Settings.Playback.EqProfile = "Test";
+        App.Settings.Playback.Players = [new() { Name = "A", Color = "#111111" }, new() { Name = "B", Color = "#222222" }];
+        App.Settings.Encoder.Enabled = false;
+        App.Settings.Audio.MainOutputDevice = [new(Silent, AudioDevice.DeviceSpeakers.FrontStereo)];
+
+        Bass.BASS_Init(0, Rate, BASSInit.BASS_DEVICE_DEFAULT, IntPtr.Zero);
+        BassFx.BASS_FX_GetVersion();
+        App.ReconcileAudioDevices();
+        if(App.BassMixHandles.Count != 1) {
+            Console.WriteLine("The silent output could not be opened, so nothing here can run.");
+            return 2;
+        }
+
+        DFile track = MakeTrack("track", 40);
+        DFile other = MakeTrack("other", 40);
+        DFile brief = MakeTrack("brief", 3);
+
+        if(part == "first") FirstDeckChecks(track, other);
+        if(part == "second") SecondDeckChecks(track, other, brief);
+        if(part == "mixer") MixerChecks(track, other);
+        if(part == "sharing") {
+            SessionChecks();
+            SharingChecks();
+        }
+
+        Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) FAILED.");
+        return failures == 0 ? 0 : 1;
+    }
+
+    static int RunAll() {
+        Task<(int Code, string Output)>[] runs = [.. Parts.Select(p => Task.Run(() => {
+            using Process run = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, p) { RedirectStandardOutput = true })!;
+            string output = run.StandardOutput.ReadToEnd();
+            run.WaitForExit();
+            return (run.ExitCode, output);
+        }))];
+        for(int i = 0; i < Parts.Length; i++) Console.WriteLine($"==== {Parts[i]}\n{runs[i].Result.Output}");
+
+        // By exit code: a part that crashed never got as far as counting its failures.
+        string[] bad = [.. Parts.Where((_, i) => runs[i].Result.Code != 0)];
+        Console.WriteLine(bad.Length == 0 ? "All parts passed." : $"FAILED: {string.Join(", ", bad)}");
+        return bad.Length == 0 ? 0 : 1;
+    }
+
+    static void FirstDeckChecks(DFile track, DFile other) {
+        // ------------------------------------------------------------------ 1
+        Console.WriteLine("[1] An empty deck");
+        using(Deck deck = NewDeck()) {
+            Check("is Empty", deck.State == DeckStates.Empty);
+            deck.Play(false);
+            deck.Stop(true);
+            deck.ToggleLoop(true);
+            deck.JumpForward();
+            deck.SetTempo(0.3);
+            deck.SyncBpmToOther();
+            deck.BeginScratch(mouse);
+            deck.ScratchBy(mouse, 50);
+            deck.EndScratch(mouse);
+            Check("stays Empty whatever is pressed", deck.State == DeckStates.Empty);
+            deck.SetLoopSize(4, true);
+            Check("still saves a loop size picked on it", App.Settings.Playback.Players[0].LoopSize == 4);
+            deck.SetLoopSize(8, true);
+        }
+
+        // ------------------------------------------------------------------ 2
+        Console.WriteLine("[2] Loading");
+        using(Deck deck = NewDeck()) {
+            List<DeckStates> seen = [];
+            int changes = 0;
+            deck.Changed += () => { changes++; if(seen.Count == 0 || seen[^1] != deck.State) seen.Add(deck.State); };
+            deck.Load(track);
+            Check("goes through Loading to Stopped", seen is [DeckStates.Loading, DeckStates.Stopped], string.Join(", ", seen));
+            Check("holds the track", ReferenceEquals(deck.File, track));
+            int before = changes;
+            Check("says so again once the grid is known", Until(() => deck.HasBeats && changes > before));
+            Near("parks on the downbeat", deck.PositionSeconds, Downbeat, 0.02);
+            Near("reads the track's BPM", deck.AdjustedBPM, Bpm, 0.001);
+        }
+
+        // ------------------------------------------------------------------ 3
+        Console.WriteLine("[3] Playing, pausing, stopping");
+        using(Deck deck = Loaded(track)) {
+            int ticks = 0, levels = 0;
+            double loudest = 0;
+            deck.Ticked += () => ticks++;
+            deck.LevelsChanged += (real, _, _) => { levels++; loudest = Math.Max(loudest, real); };
+
+            deck.Play(false);
+            Check("is Playing", deck.State == DeckStates.Playing && deck.IsPlaying);
+            Thread.Sleep(500);
+            Near("runs at the speed of the clock", SpeedOf(deck), 1, 0.05);
+            Check("reports its playhead and its level as it goes", ticks > 20 && levels > 10 && loudest > 0.05, $"{ticks} and {levels}, peak {loudest:0.00}");
+            Near("the playhead reading agrees with the position", deck.WaveformHeadToSeconds(deck.PlaybackHead), deck.PositionSeconds, 0.12);
+
+            deck.Play(false);
+            Check("a second press pauses it", deck.State == DeckStates.Stopped);
+            Thread.Sleep(100);
+            double paused = deck.PositionSeconds;
+            Thread.Sleep(300);
+            Near("and it holds its place", deck.PositionSeconds, paused, 0.001);
+
+            deck.Play(false);
+            Thread.Sleep(300);
+            deck.Stop(false);
+            Thread.Sleep(50);
+            Check("stop is Stopped", deck.State == DeckStates.Stopped);
+            Near("at the start", deck.PositionSeconds, 0, 0.01);
+
+            deck.SeekSeconds(10.1);
+            Thread.Sleep(50);
+            deck.SnapToClosestBeatMarker(false);
+            Thread.Sleep(50);
+            Near("a cue with snapping off stays where it was put", deck.PositionSeconds, 10.1, 0.01);
+            deck.SnapToClosestBeatMarker(true);
+            Thread.Sleep(50);
+            Near("with it on, it goes to the beat", deck.PositionSeconds, 10.0, 0.01);
+            deck.Play(false);
+            Thread.Sleep(400);
+            deck.Stop(true);
+            Thread.Sleep(50);
+            Near("and stopping to the cue goes back there", deck.PositionSeconds, 10.0, 0.01);
+        }
+
+        // ------------------------------------------------------------------ 4
+        Console.WriteLine("[4] The controls");
+        using(Deck deck = Loaded(track))
+        using(Deck second = Loaded(other, 1)) {
+            deck.Other = second;
+            second.Other = deck;
+
+            deck.SetTempo(-3);
+            Check("the tempo fader stops at its end", deck.TempoFader == 0);
+            Near("which is the fast one", deck.AdjustedBPM, Bpm * 1.1, 0.01);
+            deck.Play(false);
+            Thread.Sleep(600);
+            Near("and is heard as that much faster", SpeedOf(deck, 2000), 1.1, 0.05);
+
+            second.SyncBpmToOther();
+            Near("the other deck can match its BPM", second.AdjustedBPM, deck.AdjustedBPM, 0.01);
+
+            double was = deck.TempoFader;
+            deck.SetTempo(0.4);
+            deck.TempoNudge(+1, true);
+            deck.TempoNudge(-1, true);
+            Near("a held SYNC arrow pushes the tempo, once", deck.TempoFader, 0.3, 1e-9);
+            deck.TempoNudge(-1, false);
+            Near("the wrong arrow let go does nothing", deck.TempoFader, 0.3, 1e-9);
+            deck.TempoNudge(+1, false);
+            Near("the right one puts it back", deck.TempoFader, 0.4, 1e-9);
+
+            deck.SetPitch(3);
+            Check("a pitch moves the KEY knob", deck.KeyShift == 3 && Math.Abs(deck.FilterKey - 0.75) < 1e-9);
+            deck.SetFilterKey(0.5);
+            Check("and the knob moves the pitch", deck.KeyShift == 0 && deck.AdjustedKey == track.Key);
+
+            deck.Stop(false);
+            deck.SetTrackVolume(0.3);
+            deck.SetEqHi(0.9);
+            deck.SetFilterColor(0.7);
+            deck.SetFilterKey(0.75);
+            deck.Load(other);
+            Until(() => deck.HasBeats);
+            Check("a new track resets the tempo and the EQ", deck.TempoFader == 0.5 && deck.EqHi == 0.5 && deck.EqLow == 0.5);
+            Check("and leaves the volume, the filter and the key", deck.TrackVolume == 0.3 && deck.FilterColor == 0.7 && deck.KeyShift == 3);
+        }
+
+        // ------------------------------------------------------------------ 5
+        Console.WriteLine("[5] Jumps and loops");
+        using(Deck deck = Loaded(track)) {
+            if(deck.LoopJumpLock) deck.ToggleLoopJumpSync();
+            deck.SetJumpSize(4, true);
+            double nudge = Beat / 10;
+            deck.JumpForward();
+            Thread.Sleep(50);
+            Near("a jump of 4 beats on a stopped deck", deck.PositionSeconds, Downbeat + 4 * Beat + nudge, 0.02);
+            deck.JumpBackward();
+            deck.JumpBackward();
+            Thread.Sleep(50);
+            Near("back twice stops at the start of the track", deck.PositionSeconds, 0, nudge + 0.02);
+
+            deck.SeekSeconds(Downbeat + 8 * Beat);
+            Thread.Sleep(50);
+            deck.SetLoopSize(2, true);
+            deck.Play(false);
+            Thread.Sleep(100);
+            deck.ToggleLoop(true);
+            double start = deck.Loop.Start, end = deck.Loop.End;
+            Near("a 2-beat loop is 2 beats long", end - start, 2 * Beat, 0.001);
+            Near("and starts on a beat", (start - Downbeat) / Beat % 1, 0, 0.001);
+
+            double low = double.MaxValue, high = 0, last = 0;
+            int wraps = 0;
+            Until(() => {
+                double p = deck.PositionSeconds;
+                (low, high) = (Math.Min(low, p), Math.Max(high, p));
+                if(p < last - Beat) wraps++;
+                last = p;
+                return false;
+            }, 3300);
+            Check("playback stays inside it, round and round", low > start - 0.02 && high < end + 0.02 && wraps is >= 2 and <= 4, $"{low:0.000} to {high:0.000}, {wraps} wraps");
+            deck.ToggleLoop(true);
+            Check("and leaves when it is switched off", Until(() => deck.PositionSeconds > end + 0.2));
+        }
+
+    }
+
+    static void SecondDeckChecks(DFile track, DFile other, DFile brief) {
+        // ------------------------------------------------------------------ 6
+        Console.WriteLine("[6] Scratching");
+        using(Deck deck = Loaded(track)) {
+            deck.SeekSeconds(15);
+            Thread.Sleep(100);
+            int changes = 0;
+            deck.Changed += () => changes++;
+            double secondsPerPixel = DFile.TimeSlice / deck.WaveformBarWidth * App.Settings.Playback.Scratch.MouseSensitivity;
+
+            deck.BeginScratch(mouse);
+            Check("a stopped deck can be grabbed", deck.IsScratching && deck.State == DeckStates.Stopped);
+            for(int i = 0; i < 40; i++) { deck.ScratchBy(mouse, 2); Thread.Sleep(10); }
+            Thread.Sleep(400);
+            Near("the record follows the hand", deck.PositionSeconds, 15 + 80 * secondsPerPixel, 0.06);
+            for(int i = 0; i < 40; i++) { deck.ScratchBy(mouse, -4); Thread.Sleep(10); }
+            Thread.Sleep(400);
+            Near("backwards too", deck.PositionSeconds, 15 - 80 * secondsPerPixel, 0.06);
+            deck.EndScratch(mouse);
+            Thread.Sleep(1500);
+            double rest = deck.PositionSeconds;
+            Thread.Sleep(200);
+            Check("let go, it comes to rest", !deck.IsScratching && deck.State == DeckStates.Stopped && Math.Abs(deck.PositionSeconds - rest) < 0.001);
+            Check("and nothing on screen was asked to render", changes == 0, $"{changes} times");
+
+            deck.Play(false);
+            Thread.Sleep(400);
+            Near("a deck scratched while stopped still plays", SpeedOf(deck, 1000), 1, 0.06);
+            deck.JogTouchChanged(true);
+            for(int i = 0; i < 20; i++) { deck.ScratchByTicks(-4, 720); Thread.Sleep(10); }
+            Check("a platter holds a playing deck", deck.IsScratching && deck.IsPlaying);
+            deck.JogTouchChanged(false);
+            Check("which is let go once the platter is still", Until(() => !deck.IsScratching, 1000));
+
+            // Two people, or one and the controller, on one record.
+            object someone = new();
+            Check("the record belongs to whoever grabbed it first", deck.BeginScratch(mouse) && !deck.BeginScratch(someone));
+            deck.EndScratch(someone);
+            deck.JogTouchChanged(true);
+            deck.ScratchByTicks(5, 720);
+            deck.JogTouchChanged(false);
+            Thread.Sleep(300);
+            Check("which neither another person nor the platter can take, or let go of", deck.IsScratching);
+            deck.EndScratch(mouse);
+            Check("until it is let go", !deck.IsScratching && deck.BeginScratch(someone));
+            deck.EndScratch(someone);
+            deck.ScratchByTicks(5, 720);
+            Check("then the platter can have it, and the mouse cannot", deck.IsScratching && !deck.BeginScratch(mouse));
+            Check("until it is still", Until(() => !deck.IsScratching, 1000) && deck.BeginScratch(mouse));
+            deck.EndScratch(mouse);
+        }
+
+        // ------------------------------------------------------------------ 7
+        Console.WriteLine("[7] Starting in sync");
+        using(Deck a = Loaded(track))
+        using(Deck b = Loaded(other, 1)) {
+            b.Other = a;
+            b.Play(true);
+            Check("with the other deck stopped it just plays", b.State == DeckStates.Playing);
+            b.Stop(false);
+
+            a.Play(false);
+            Thread.Sleep(700);
+            b.SeekSeconds(Downbeat);
+            Thread.Sleep(50);
+            b.Play(true);
+            Check("otherwise it waits", b.State == DeckStates.WaitingForSync && !b.IsPlaying);
+            Check("and starts within a bar", Until(() => b.IsPlaying, 2500));
+            Thread.Sleep(600);
+            double phase = (a.PositionSeconds - b.PositionSeconds) / Beat;
+            double off = Math.Abs(phase - Math.Round(phase)) * Beat;
+            Check("close to the other deck's beat", off < 0.12, $"{off * 1000:0} ms off");
+            b.Stop(false);
+
+            // Beat 1 of the other deck comes round once a second, so there is time to change one's mind.
+            void Wait() {
+                b.SeekSeconds(Downbeat);
+                Until(() => a.InBeat && a.InBeatIndex == b.InBeatIndex);
+                Until(() => !a.InBeat);
+                Thread.Sleep(20);
+                b.Play(true);
+            }
+            Wait();
+            b.Play(true);
+            Thread.Sleep(1300);
+            Check("a second press calls it off", b.State == DeckStates.Stopped);
+            Wait();
+            b.Stop(false);
+            Thread.Sleep(1300);
+            Check("so does stop", b.State == DeckStates.Stopped);
+            Wait();
+            b.Load(track);
+            Thread.Sleep(1300);
+            Check("and so does loading another track", b.State == DeckStates.Stopped);
+            Until(() => b.HasBeats);
+            Wait();
+            a.Stop(false);
+            Check("with nothing left to wait for it gives up", Until(() => b.State == DeckStates.Stopped, 500));
+        }
+
+        // ------------------------------------------------------------------ 8
+        Console.WriteLine("[8] When things go wrong");
+        using(Deck deck = NewDeck()) {
+            DFile missing = (DFile)track.Clone();
+            missing.Filename = Path.Combine(AppContext.BaseDirectory, "not-there.wav");
+            deck.Load(missing);
+            Check("a file that is not there is Failed", deck.State == DeckStates.Failed);
+            deck.Play(false);
+            Check("and does not play", deck.State == DeckStates.Failed);
+            deck.Load(track);
+            Check("the next one loads all the same", deck.State == DeckStates.Stopped);
+
+            int heard = 0;
+            deck.Ticked += () => throw new InvalidOperationException("a page that has gone");
+            deck.Ticked += () => heard++;
+            Thread.Sleep(300);
+            Check("a view that throws takes neither the deck nor the next view with it", heard > 3, $"{heard} ticks");
+        }
+        using(Deck deck = Loaded(brief)) {
+            deck.Play(false);
+            Check("a track that runs out is Stopped", Until(() => deck.State == DeckStates.Stopped, 5000));
+            Thread.Sleep(100);
+            Near("at its end", deck.PositionSeconds, 3, 0.1);
+        }
+
+        // Running out rebuilds the chain, which must come back sounding the way it was set.
+        using(Deck deck = Loaded(brief)) {
+            double loudest = 0;
+            deck.LevelsChanged += (real, _, _) => loudest = Math.Max(loudest, real);
+            double Loudness() {
+                deck.SeekSeconds(0);
+                deck.Play(false);
+                Thread.Sleep(300);
+                loudest = 0;
+                Thread.Sleep(1100);
+                return loudest;
+            }
+
+            double plain = Loudness();
+            deck.Stop(false);
+            deck.SetTempo(0);
+            deck.SetGain(0.7f);
+            deck.SetEqLow(0);
+            deck.SetPitch(3);
+            double set = Loudness();
+            Check("the gain and the EQ are heard", set < plain * 0.75, $"{plain:0.00} down to {set:0.00}");
+            Until(() => deck.State == DeckStates.Stopped, 5000);
+            Thread.Sleep(150);
+            Check("after running out, the key is still shifted", deck.KeyShift == 3, $"{deck.KeyShift}");
+            double again = Loudness();
+            Near("the gain and the EQ still sound the same", again, set, 0.06);
+            deck.SeekSeconds(0);
+            Thread.Sleep(200);
+            Near("and so does the tempo", SpeedOf(deck, 1200), 1.1, 0.05);
+        }
+
+        // ------------------------------------------------------------------ 9
+        Console.WriteLine("[9] Outputs coming and going");
+        using(Deck deck = Loaded(track)) {
+            deck.SeekSeconds(10);
+            deck.Play(false);
+            Thread.Sleep(500);
+            double before = deck.PositionSeconds;
+            App.Settings.Audio.MainOutputDevice.Clear();
+            Deck.ApplyAudioDeviceChanges();
+            Check("with every output unticked it is still loaded and playing", deck.State == DeckStates.Playing && deck.File != null);
+            using(Deck late = NewDeck(1)) {
+                late.Load(other);
+                Check("a track loaded meanwhile is not Failed", late.State == DeckStates.Stopped);
+                App.Settings.Audio.MainOutputDevice.Add(new(Silent, AudioDevice.DeviceSpeakers.FrontStereo));
+                Deck.ApplyAudioDeviceChanges();
+                late.Play(false);
+                Thread.Sleep(400);
+                Near("and plays once there is an output again", SpeedOf(late, 1000), 1, 0.06);
+            }
+            Near("the first one carries on where it was", deck.PositionSeconds, before + 1.4, 0.4);
+        }
+
+        // ------------------------------------------------------------------ 10
+        Console.WriteLine("[10] Being thrown away");
+        Deck gone = Loaded(track);
+        gone.Play(false);
+        Thread.Sleep(200);
+        int after = 0;
+        gone.Dispose();
+        Thread.Sleep(100);
+        gone.Ticked += () => after++;
+        gone.Play(false);
+        Thread.Sleep(200);
+        Check("it does not play and its loops have ended", after == 0 && !gone.IsPlaying);
+    }
+
+    static readonly object mouse = new();
+
+    // A page as the mixer sees one.
+    sealed class FakePage(string computer = "192.168.250.7", long turn = 1) : IConsolePage {
+        public bool IsThere { get; set; } = true;
+        public string Computer => computer;
+        public long Turn => turn;
+        public long LastUsed { get; set; }
+        public bool Snap => true;
+        public Deck? PreviewDeck => null;
+        public int Browsed;
+        public Deck? Asked;
+        public void ToggleFoldersFiles() { }
+        public void ExpandFolder() { }
+        public void Browse(int direction) => Browsed += direction;
+        public void LoadSelectedFile(Deck deck) => Asked = deck;
+    }
+
+    static void MixerChecks(DFile track, DFile other) {
+        // ------------------------------------------------------------------ 11
+        Console.WriteLine("[11] The mixer, with no page");
+        Mixer mixer = new();
+        Deck a = mixer.DeckA, b = mixer.DeckB;
+        Check("each deck knows the other", a.Other == b && b.Other == a);
+
+        // Three asked for at once: the first is already opening, the second is overtaken.
+        Task[] loads = [mixer.Load(a, track), mixer.Load(a, other), mixer.Load(a, track)];
+        Task.WaitAll(loads);
+        Check("the last of several loads wins", a.File == track && a.State == DeckStates.Stopped, $"{a.File?.Title}, {a.State}");
+        mixer.Load(b, other).Wait();
+        Until(() => a.HasBeats && b.HasBeats);
+        Thread.Sleep(80);
+
+        a.SeekSeconds(5);
+        a.SetTempo(0.3);
+        a.Play(false);
+        Thread.Sleep(300);
+        mixer.Load(a, other).Wait();
+        Check("a playing deck keeps its track while Lock on Play is on", a.File == track && a.IsPlaying);
+
+        DFile edited = (DFile)track.Clone();
+        edited.BPM = 126;
+        double before = a.PositionSeconds;
+        mixer.Refresh(edited).Wait();
+        Check("an edited copy is taken on without stopping", a.File == edited && a.IsPlaying && a.PositionSeconds >= before && a.PositionSeconds < before + 1);
+        Check("and leaves the controls alone", a.TempoFader == 0.3);
+        mixer.Refresh(track).Wait();
+
+        int told = 0;
+        void Count() => told++;
+        mixer.Changed += Count;
+        mixer.SetCrossfader(0.25);
+        mixer.SetCrossfader(0.25);
+        mixer.SetGain(0.4);
+        Check("a control tells the views once per change", told == 2, $"{told}");
+        mixer.AutoCrossfade(-1);
+        Check("the automatic crossfade goes all the way", Until(() => mixer.Crossfader == 1, 4000), $"{mixer.Crossfader}");
+        mixer.AutoCrossfade(+1);
+        Thread.Sleep(100);
+        mixer.AutoCrossfade(-1);
+        Check("a second one takes over from the first", Until(() => mixer.Crossfader == 1, 1500), $"{mixer.Crossfader}");
+        mixer.Changed -= Count;
+
+        // Two hands on one control and a third on its neighbours: nothing throws or sticks.
+        Task[] hands = [.. Enumerable.Range(0, 3).Select(n => Task.Run(() => {
+            for(int i = 0; i <= 300; i++) {
+                a.SetTrackVolume((i * 7 + n) % 100 / 100.0);
+                a.SetEqLow((i * 3 + n) % 100 / 100.0);
+                a.SetTempo((i + n) % 100 / 100.0);
+                mixer.SetCrossfader((i * 5 + n) % 100 / 100.0);
+            }
+        }))];
+        Check("three hands on the controls at once do no harm", Task.WaitAll(hands, 20_000) && a.IsPlaying);
+        a.SetTempo(0.5);
+        Near("and it still plays at speed", SpeedOf(a, 800), 1, 0.08);
+
+        // ------------------------------------------------------------------ 12
+        Console.WriteLine("[12] The controller, with no page and with one");
+        static BASS_MIDI_EVENT Cc(int value) => new() { eventtype = BASSMIDIEvent.MIDI_EVENT_CONTROL, param = value << 8 | 20 };
+        void Midi(string what, string section, int value) => mixer.HandleMidiEvent(what, section, new() { Parameter = Cc(value).param }, Cc(value), 0);
+
+        Midi("Stop", "player0", 127);
+        Check("stops a deck", !a.IsPlaying);
+        Midi("PlayPause", "player0", 127);
+        Midi("PlayPause", "player0", 0);
+        Check("starts it, once per press", a.IsPlaying);
+        Midi("Volume", "player1", 0);
+        Midi("Crossfader", "general", 0);
+        Check("moves the faders", b.TrackVolume == 0 && mixer.Crossfader == 1);
+        Midi("LoadSelectedFile", "player1", 127);
+        Midi("BrowseDown", "general", 127);
+        Check("does nothing for what needs a page", b.File == other);
+
+        FakePage first = new(), second = new();
+        mixer.Attach(first);
+        Midi("BrowseDown", "general", 127);
+        Midi("LoadSelectedFile", "player1", 127);
+        Check("asks the page for it when there is one", first.Browsed == 1 && first.Asked == b);
+        second.LastUsed = 5;
+        mixer.Attach(second);
+        Check("of two on one computer, the one used last", mixer.MainPage == second);
+        first.LastUsed = 6;
+        FakePage guest = new("192.168.250.8", 2) { LastUsed = 9 };
+        mixer.Attach(guest);
+        Check("not one on a computer that came later", mixer.MainPage == first);
+        FakePage here = new(ConsoleSessions.ThisComputer, 3);
+        mixer.Attach(here);
+        Check("but one on the computer running Diyokee before any", mixer.MainPage == here);
+        here.IsThere = false;
+        Check("unless its browser has gone", mixer.MainPage == first);
+        foreach(FakePage page in new[] { first, second, guest, here }) mixer.Detach(page);
+        Check("and none once all are closed", mixer.MainPage == null);
+
+        IDisposable learning = mixer.PauseMidi(), alsoLearning = mixer.PauseMidi();
+        learning.Dispose();
+        learning.Dispose();
+        Thread.Sleep(700);
+        Midi("Stop", "player0", 127);
+        Check("a control being learned keeps the controller off the decks", a.IsPlaying);
+        alsoLearning.Dispose();
+        Midi("Stop", "player0", 127);
+        Check("and so does letting go of it", a.IsPlaying);
+        Check("until a moment later", Until(() => { Midi("Stop", "player0", 127); return !a.IsPlaying; }));
+
+        a.Dispose();
+        b.Dispose();
+    }
+
+    sealed class Clock : TimeProvider {
+        public DateTimeOffset Now = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    static void SessionChecks() {
+        // ------------------------------------------------------------------ 13
+        Console.WriteLine("[13] Who may open the console");
+        Clock clock = new();
+        ConsoleSessions sessions = new(clock);
+        IPAddress server = IPAddress.Parse("192.168.250.1");
+
+        (ConsoleSessions.Verdicts Verdict, string Who) Id(string address) => sessions.Identify(IPAddress.Parse(address), server);
+        ConsoleSessions.Verdicts Enter(string address) => sessions.Enter(IPAddress.Parse(address), server, out _);
+
+        Check("this computer is one user by any of its addresses",
+              new[] { "127.0.0.1", "::1", "::ffff:127.0.0.1", "192.168.250.1", "::ffff:192.168.250.1" }.All(x => Id(x).Who == ConsoleSessions.ThisComputer));
+        IPAddress? own = NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up)
+            .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(x => x.Address).FirstOrDefault(x => !IPAddress.IsLoopback(x));
+        if(own != null) Check("including one read from its network cards", sessions.Identify(own, server).Who == ConsoleSessions.ThisComputer);
+        Check("another computer is known by its address, however it is written", Id("::ffff:192.168.250.7").Who == "192.168.250.7");
+        Check("an address from outside is refused", Id("203.0.113.9").Verdict == ConsoleSessions.Verdicts.Outside
+                                                    && Id("2001:db8::9").Verdict == ConsoleSessions.Verdicts.Outside
+                                                    && Id("172.32.0.1").Verdict == ConsoleSessions.Verdicts.Outside);
+        Check("a neighbour is asked to use IPv4", Id("fe80::1234:5678:9abc:def0").Verdict == ConsoleSessions.Verdicts.NeedsIPv4);
+
+        const ConsoleSessions.Verdicts Welcome = ConsoleSessions.Verdicts.Welcome, Waiting = ConsoleSessions.Verdicts.Waiting,
+                                       Full = ConsoleSessions.Verdicts.Full, Refused = ConsoleSessions.Verdicts.Refused;
+        const string first = "192.168.250.7", second = "192.168.250.8", third = "192.168.250.9";
+
+        Check("the first computer gets in", Enter(first) == Welcome);
+        IDisposable tab = sessions.Connect(first)!;
+        IDisposable tab2 = sessions.Connect(first)!;
+        clock.Now += TimeSpan.FromHours(1);
+        Check("the next one has to be let in", Enter(second) == Waiting && sessions.Connect(second) == null);
+        Check("but not the one running Diyokee", Enter("127.0.0.1") == Welcome);
+        Check("and then there is no room for another", Enter(second) == Full);
+        clock.Now += ConsoleSessions.Grace;
+        sessions.Answer(second, false);
+        Check("one that is refused stays out", Enter(second) == Refused && sessions.Connect(second) == null);
+        sessions.Answer(third, true);
+        Check("one that is allowed is in", Enter(third) == Welcome && sessions.Now().Here.SequenceEqual([first, third]));
+        sessions.Answer(third, false);
+        Check("and cannot be refused once it is", Enter(third) == Welcome);
+        IDisposable guest = sessions.Connect(third)!;
+        Check("the one here longest comes first", sessions.TurnOf(first) < sessions.TurnOf(third) && sessions.TurnOf(second) == long.MaxValue);
+
+        tab.Dispose();
+        tab.Dispose();
+        clock.Now += TimeSpan.FromMinutes(1);
+        Check("a second tab is not a second user, and keeps the place too", Enter("127.0.0.1") == Full);
+        tab2.Dispose();
+        clock.Now += TimeSpan.FromSeconds(1);
+        Check("a reload does not lose it", Enter("127.0.0.1") == Full && Enter(first) == Welcome);
+        clock.Now += ConsoleSessions.Grace;
+        Check("it is free soon after the last tab closes", sessions.Now().Here.SequenceEqual([third]));
+        Check("and whoever has been in may come back without asking", Enter(first) == Welcome);
+        clock.Now += ConsoleSessions.Grace;
+        Check("a refusal holds even with nobody there", sessions.Now().Here.Length == 1 && Enter(second) == Refused);
+
+        // The middleware, with a request that has come from each.
+        (int Status, bool Reached, string Body) Ask(string from, string path) {
+            DefaultHttpContext http = new();
+            http.Request.Method = "GET";
+            http.Request.Path = path;
+            http.Connection.RemoteIpAddress = IPAddress.Parse(from);
+            http.Connection.LocalIpAddress = server;
+            http.Response.Body = new MemoryStream();
+            bool reached = false;
+            sessions.Guard(http, _ => { reached = true; return Task.CompletedTask; }).Wait();
+            http.Response.Body.Position = 0;
+            return (http.Response.StatusCode, reached, new StreamReader(http.Response.Body).ReadToEnd());
+        }
+        Check("whoever is in reaches the page", Ask(third, "/").Reached && Ask(third, "/_blazor").Reached);
+        var waiting = Ask("192.168.250.10", "/");
+        Check("a newcomer gets a page that waits", !waiting.Reached && waiting.Status == 403 && waiting.Body.Contains("Waiting to be let in") && waiting.Body.Contains("fetch(\"/join\""));
+        Check("one that was refused is told", Ask(second, "/") is { Reached: false, Status: 403 } no && no.Body.Contains("not let in"));
+        Ask(first, "/");
+        var refused = Ask("192.168.250.10", "/");
+        Check("with two in, a third is told there is no room", !refused.Reached && refused.Status == 403 && refused.Body.Contains("already in use") && refused.Body.Contains("Try again"));
+        Check("and there is no way round it", new[] { "192.168.250.10", second, "203.0.113.9" }.All(x => !Ask(x, "/_blazor/negotiate").Reached && !Ask(x, ImportedTracks.Route).Reached)
+              && Ask(third, ImportedTracks.Route).Reached);
+        guest.Dispose();
+
+        RealConnections(server);
+
+        // ------------------------------------------------------------------ 14
+        Console.WriteLine("[14] Tracks dragged in from a computer");
+        Imports();
+    }
+
+    // The same through a real server and a real connection, wired as Program.cs has it: the door stands in
+    // front of whatever sets WebSockets up, so it cannot ask about them. It did once, was always told
+    // no, and let a second computer take the decks from the first five seconds after it had connected.
+    static void RealConnections(IPAddress server) {
+        Clock clock = new();
+        ConsoleSessions sessions = new(clock);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        using var app = builder.Build();
+        app.Use((http, next) => {
+            http.Connection.RemoteIpAddress = IPAddress.Parse(http.Request.Query["from"].ToString());
+            http.Connection.LocalIpAddress = server;
+            return next(http);
+        });
+        app.Use(sessions.Guard);
+        app.UseWebSockets();
+        TaskCompletionSource polled = new(), endPoll = new();
+        app.Run(async http => {
+            if(http.WebSockets.IsWebSocketRequest) {
+                using WebSocket socket = await http.WebSockets.AcceptWebSocketAsync();
+                try { await socket.ReceiveAsync(new byte[16], CancellationToken.None); } catch(WebSocketException) { }
+            } else if(http.Request.Query.ContainsKey("poll")) {
+                polled.SetResult();
+                await endPoll.Task;
+            }
+        });
+        app.StartAsync().Wait();
+        int port = new Uri(app.Urls.First()).Port;
+        using HttpClient web = new();
+        int Get(string from) => (int)web.GetAsync($"http://127.0.0.1:{port}/?from={from}").Result.StatusCode;
+        const string first = "192.168.250.7", second = "192.168.250.8", third = "192.168.250.9";
+
+        Task<HttpResponseMessage> Join(string from, CancellationToken cancel = default) => web.GetAsync($"http://127.0.0.1:{port}/join?from={from}", cancel);
+
+        try {
+            int opened = Get(first);
+            ClientWebSocket page = new();
+            page.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/_blazor?from={first}"), CancellationToken.None).Wait();
+            clock.Now += TimeSpan.FromHours(1);
+            Check("an open page keeps its computer's place for as long as it is connected", opened == 200 && Get(second) == 403 && Get(first) == 200);
+            clock.Now += TimeSpan.FromHours(1);
+            Check("and goes on keeping it", Get(second) == 403);
+
+            CancellationTokenSource left = new();
+            Task<HttpResponseMessage> join = Join(second, left.Token);
+            Check("a waiting page is announced", Until(() => sessions.Now().Asking.SequenceEqual([second])));
+            left.Cancel();
+            Check("until it is closed", Until(() => sessions.Now().Asking.Length == 0));
+            join = Join(second);
+            Until(() => sessions.Now().Asking.Length == 1);
+            bool early = join.IsCompleted;
+            sessions.Answer(second, true);
+            Check("it hears as soon as it is allowed, and is in", !early && join.Wait(3000) && join.Result.StatusCode == HttpStatusCode.OK && Get(second) == 200);
+            Check("and is no longer waiting", sessions.Now() is { Asking.Length: 0, Here.Length: 2 });
+            join = Join(third);
+            Check("one that finds no room is not kept waiting", join.Wait(3000) && Get(third) == 403);
+
+            clock.Now += ConsoleSessions.Grace;
+            join = Join(third);
+            Until(() => sessions.Now().Asking.Length == 1);
+            page.Abort();
+            Check("if everybody leaves, whoever was waiting is let in", Until(() => { clock.Now += TimeSpan.FromSeconds(1); return join.IsCompleted; }, 8000) && Get(third) == 200);
+
+            clock.Now += ConsoleSessions.Grace;
+            Task poll = web.GetAsync($"http://127.0.0.1:{port}/_blazor?poll&from={first}");
+            polled.Task.Wait(5000);
+            clock.Now += TimeSpan.FromHours(1);
+            Check("a browser that cannot use WebSockets keeps its place too", sessions.Now().Here.SequenceEqual([first]));
+            endPoll.SetResult();
+            poll.Wait(5000);
+        } finally {
+            endPoll.TrySetResult();
+            app.StopAsync(new CancellationTokenSource(2000).Token).Wait();
+        }
+    }
+
+    sealed class Caches : IDbContextFactory<CacheDbContext> {
+        public CacheDbContext CreateDbContext() => new(new ConfigurationBuilder().Build());
+    }
+
+    // What two pages share besides the decks: the dialogs, the settings and the tracks.
+    static void SharingChecks() {
+        // ------------------------------------------------------------------ 15
+        Console.WriteLine("[15] Two pages at once");
+
+        SharedDialog dialog = new();
+        bool firstThere = true;
+        int taken = 0;
+        IDisposable? first = dialog.TryOpen(() => firstThere, () => taken++);
+        Check("a dialog open on one page does not open on another", first != null && dialog.TryOpen(() => true, () => { }) == null);
+        first!.Dispose();
+        first = dialog.TryOpen(() => firstThere, () => taken++);
+        Check("until it is closed", first != null);
+        firstThere = false;
+        IDisposable? second = dialog.TryOpen(() => true, () => { });
+        Check("or the browser that has it is gone, which is told", second != null && taken == 1);
+        first!.Dispose();
+        Check("and closing it late does not let go of the other's", dialog.TryOpen(() => true, () => { }) == null);
+
+        // The live settings go on changing while a copy of them is edited.
+        AppSettings live = new();
+        live.MediaProviders.AddRange([new() { Id = "a", Name = "A" }, new() { Id = "b", Name = "B" }, new() { Id = "c", Name = "C" }]);
+        AppSettings edited = (AppSettings)live.Clone();
+        string opened = JsonConvert.SerializeObject(edited);
+
+        live.Playback.Players[0].LoopSize = 2;
+        live.Playback.Players[1].Fx.ChopperPattern = [7, 6, 5, 4, 3, 2, 1, 0];
+        live.Playback.WaveformZoom = 9;
+        live.UIElements["main-resize-vertical"] = "500";
+        live.MediaProviders[0].InitialPath = "House";
+        live.MediaProviders.Add(new() { Id = "new", Name = "Imported" });
+
+        edited.Playback.Players[0].Name = "Left";
+        edited.Playback.LockOnPlay = !live.Playback.LockOnPlay;
+        edited.UIElements["vu-color-hi"] = "#123456";
+        edited.MediaProviders[0].Name = "Renamed";
+        edited.MediaProviders.RemoveAt(1);
+
+        AppSettings merged = SettingsMerge.Merge(opened, edited, live);
+        Check("saving the settings keeps what was edited", merged.Playback.Players[0].Name == "Left" && merged.Playback.LockOnPlay == edited.Playback.LockOnPlay
+              && merged.UIElements["vu-color-hi"] == "#123456");
+        Check("and what changed meanwhile", merged.Playback.Players[0].LoopSize == 2 && merged.Playback.Players[1].Fx.ChopperPattern[0] == 7
+              && merged.Playback.WaveformZoom == 9 && merged.UIElements["main-resize-vertical"] == "500");
+        Check("down to one provider's name and folder", string.Join(",", merged.MediaProviders.Select(p => $"{p.Id}:{p.Name}:{p.InitialPath}")) == "a:Renamed:House,c:C:,new:Imported:",
+              string.Join(",", merged.MediaProviders.Select(p => $"{p.Id}:{p.Name}:{p.InitialPath}")));
+        Check("and nothing is lost when neither changed", JsonConvert.SerializeObject(SettingsMerge.Merge(opened, (AppSettings)edited.Clone(), (AppSettings)edited.Clone())) == JsonConvert.SerializeObject(edited));
+
+        // The library, on a cache of its own beside this program.
+        string data = Path.Combine(AppContext.BaseDirectory, "Data");
+        Directory.CreateDirectory(data);
+        foreach(string old in Directory.GetFiles(data, "cache.db*")) File.Delete(old);
+        Caches caches = new();
+        using(CacheDbContext cache = caches.CreateDbContext()) cache.Database.Migrate();
+
+        TrackLibrary library = new(caches);
+        DFile? told = null, toldCues = null;
+        library.Edited += f => told = f;
+        library.CuesEdited += f => toldCues = f;
+
+        string path = MakeTrack("library", 12).Filename;
+        DFile mine = new() { Filename = path, IsPlaceholder = true }, theirs = new() { Filename = path, IsPlaceholder = true };
+        Task.WaitAll(library.Analyze(mine, default), library.Analyze(theirs, default));
+        int Rows() { using CacheDbContext cache = caches.CreateDbContext(); return cache.Files.Count(); }
+        Check("two pages listing a new track analyse it once", Rows() == 1 && mine.Id != 0 && mine.Id == theirs.Id && !mine.IsPlaceholder);
+        // Not which tempo: a clip this short is too little for the detector to be held to it.
+        Check("and both know as much about it", mine.BPM > 0 && theirs.BPM == mine.BPM && mine.Waveform != "" && theirs.Waveform == mine.Waveform && theirs.Key == mine.Key);
+
+        string bad = Path.Combine(AppContext.BaseDirectory, "bad.mp3");
+        File.WriteAllText(bad, "not music");
+        DFile broken = new() { Filename = bad, IsPlaceholder = true };
+        library.Analyze(broken, default).Wait();
+        Check("a broken one says so, and has a name to show", !broken.IsValid && broken.Title == "bad.mp3" && Rows() == 1);
+
+        mine.Title = "Edited";
+        mine.BeatGridMarkers = [new() { Position = 0.5, BPM = 120 }];
+        library.SaveEdits(mine).Wait();
+        DFile again = new() { Filename = path };
+        library.Analyze(again, default).Wait();
+        Check("an edit is kept, and everybody is told", told == mine && again.Title == "Edited" && again.BeatGridMarkers.Count == 1 && again.BeatGridMarkers[0].Id == mine.BeatGridMarkers[0].Id);
+
+        mine.CuePoints = [new() { Name = "One", Position = 1 }, new() { Name = "Two", Position = 2 }];
+        library.SaveCuePoints(mine).Wait();
+        int[] ids = [.. mine.CuePoints.Select(c => c.Id)];
+        mine.CuePoints[1].Name = "Second";
+        mine.CuePoints = [.. mine.CuePoints, new() { Name = "Three", Position = 3 }];
+        library.SaveCuePoints(mine).Wait();
+        again = new() { Filename = path };
+        library.Analyze(again, default).Wait();
+        Check("so are its cues, which stay the same rows", toldCues == mine && ids.All(i => i != 0) && string.Join(",", again.CuePoints.OrderBy(c => c.Position).Select(c => c.Name)) == "One,Second,Three"
+              && again.CuePoints.OrderBy(c => c.Position).Take(2).Select(c => c.Id).SequenceEqual(ids));
+        mine.CuePoints = [.. mine.CuePoints.Skip(1)];
+        library.SaveCuePoints(mine).Wait();
+        Check("and saving them leaves the rest alone", mine.CuePoints[0].Id == ids[1] && again.Title == "Edited");
+
+        Deck deck = new(new PlayerSettings());
+        DFile copy = new() { Filename = path };
+        library.Analyze(copy, default).Wait();
+        deck.Load(copy);
+        int changes = 0;
+        deck.Changed += () => changes++;
+        deck.TakeCues(mine);
+        Check("a deck with its own copy of the track takes them on", changes == 1 && deck.File == copy && copy.CuePoints.Count == 2);
+        deck.Dispose();
+    }
+
+    // Tracks dragged in from a computer: what they are called here, and that a copy is whole or absent.
+    static void Imports() {
+        Check("keeps an ordinary name", ImportedTracks.CleanName("Dero - Café (Mix) #2.mp3") == "Dero - Café (Mix) #2.mp3");
+        Check("the ending is in lower case, as the browser lists them", ImportedTracks.CleanName("A.MP3") == "A.mp3");
+        Check("nothing leads out of the folder", ImportedTracks.CleanName("..\\..\\x/../evil.mp3") == "evil.mp3" && ImportedTracks.CleanName("../.mp3") == "Track.mp3");
+        Check("nor to a stream or a device", ImportedTracks.CleanName("a.mp3:b.mp3") == "a.mp3_b.mp3" && ImportedTracks.CleanName("con.mp3") == "_con.mp3" && ImportedTracks.CleanName("LPT1.x.wav") == "_LPT1.x.wav");
+        Check("other kinds are refused", new[] { "a.exe", "a.mp3.exe", "mp3", "", "a", "a.png" }.All(n => ImportedTracks.CleanName(n) == null));
+        string longName = ImportedTracks.CleanName(new string('\u00e9', 400) + ".flac")!;
+        Check("a very long name is cut and keeps its ending", System.Text.Encoding.UTF8.GetByteCount(longName) <= 210 && longName.EndsWith("\u00e9.flac"));
+
+        string folder = Path.Combine(AppContext.BaseDirectory, "imports-" + Guid.NewGuid().ToString("N"));
+        string Send(string name, byte[] data, long? length = null, Stream? body = null) =>
+            ImportedTracks.Receive(folder, name, body ?? new MemoryStream(data), length ?? data.Length, CancellationToken.None).GetAwaiter().GetResult();
+        try {
+            byte[] one = [1, 2, 3], two = [4, 5, 6, 7];
+            string first = Send("t.mp3", one);
+            Check("a copy arrives whole", File.ReadAllBytes(first).SequenceEqual(one) && Path.GetFileName(first) == "t.mp3");
+            string second = Send("t.mp3", two);
+            Check("another track by the same name is numbered", Path.GetFileName(second) == "t (2).mp3" && File.ReadAllBytes(first).SequenceEqual(one));
+            Check("the same one again is not kept twice", Send("t.mp3", one) == first && Directory.GetFiles(folder).Length == 2);
+
+            bool failed = false;
+            try { Send("short.mp3", one, 10); } catch(IOException) { failed = true; }
+            Check("half a copy leaves nothing behind", failed && Directory.GetFiles(folder).Length == 2);
+
+            string[] known = ["dropbox://1/t.mp3", Path.Combine(folder, "gone.mp3"), second];
+            Check("finds a track in the folder by name and size", ImportedTracks.Find([], folder, "T.MP3", 3) is string f1 && ImportedTracks.SameFolder(f1, first));
+            Check("and one the library knows from elsewhere", ImportedTracks.Find(known, "/nowhere", "t (2).mp3", 4) == second);
+            Check("not one of another size, or no longer there", ImportedTracks.Find(known, folder, "t.mp3", 99) == null && ImportedTracks.Find(known, folder, "gone.mp3", 3) == null);
+
+            string root = Path.Combine(folder, "root"), house = Path.Combine(root, "House");
+            Directory.CreateDirectory(house);
+            App.Settings.MediaProviders.Add(new() { Id = "here", RootDirectory = root });
+            App.Settings.MediaProviders.Add(new() { Id = "cloud", Type = "dropbox" });
+            Check("a folder of a provider can be chosen", ImportedTracks.Destination("here", "House") == house && ImportedTracks.SameFolder(ImportedTracks.Destination("here", "")!, root));
+            Check("but none outside it, on Dropbox, or missing", new[] { "..", "../x", "House/../..", folder, Path.GetPathRoot(folder)! }.All(d => ImportedTracks.Destination("here", d) == null)
+                  && ImportedTracks.Destination("cloud", "") == null && ImportedTracks.Destination("here", "Gone") == null && ImportedTracks.Destination("nobody", "") == null);
+            App.Settings.MediaProviders.RemoveAll(p => p.Id is "here" or "cloud");
+
+            int Post(string name, bool header, byte[] data) {
+                DefaultHttpContext http = new();
+                http.Request.Method = "POST";
+                http.Request.QueryString = QueryString.Create("name", name);
+                if(header) http.Request.Headers[ImportedTracks.Header] = "1";
+                http.Request.Body = new MemoryStream(data);
+                http.Request.ContentLength = data.Length;
+                http.Response.Body = new MemoryStream();
+                ImportedTracks.Handle(http).Wait();
+                return http.Response.StatusCode;
+            }
+            App.Settings.ImportFolder = folder;
+            Check("the request does the same", Post("posted.mp3", true, two) == 200 && File.ReadAllBytes(Path.Combine(folder, "posted.mp3")).SequenceEqual(two));
+            Check("and is refused from another site, for another kind, and empty", Post("x.mp3", false, one) == 403 && Post("x.exe", true, one) == 415 && Post("x.mp3", true, []) == 411 && !File.Exists(Path.Combine(folder, "x.mp3")));
+        } finally {
+            App.Settings.ImportFolder = "";
+            Directory.Delete(folder, true);
+        }
+    }
+
+    // A click on every beat over a quiet tone, with the analysis the file browser would have done.
+    static DFile MakeTrack(string name, int seconds) {
+        string path = Path.Combine(AppContext.BaseDirectory, $"{part}-{name}.wav");
+        int frames = Rate * seconds;
+        short[] pcm = new short[frames * 2];
+        for(int i = 0; i < frames; i++) {
+            double t = (double)i / Rate;
+            double sinceBeat = (t - Downbeat + Beat) % Beat;
+            double v = 0.15 * Math.Sin(2 * Math.PI * 220 * t) + 0.6 * Math.Sin(2 * Math.PI * 60 * sinceBeat) * Math.Exp(-sinceBeat * 20);
+            pcm[i * 2] = pcm[i * 2 + 1] = (short)(v * 32000);
+        }
+
+        using(BinaryWriter w = new(File.Create(path))) {
+            int bytes = pcm.Length * 2;
+            w.Write("RIFF"u8); w.Write(36 + bytes); w.Write("WAVEfmt "u8);
+            w.Write(16); w.Write((short)1); w.Write((short)2); w.Write(Rate); w.Write(Rate * 4); w.Write((short)4); w.Write((short)16);
+            w.Write("data"u8); w.Write(bytes);
+            foreach(short s in pcm) w.Write(s);
+        }
+
+        return new DFile {
+            Filename = path,
+            Title = name,
+            BPM = (float)Bpm,
+            DownbeatAt = Downbeat,
+            Duration = seconds,
+            Key = "8A",
+            Waveform = string.Join('|', Enumerable.Range(0, (int)(seconds / DFile.TimeSlice)).Select(i => i % 10 == 0 ? "1" : "0.3")).Zip()
+        };
+    }
+}

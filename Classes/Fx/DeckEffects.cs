@@ -11,7 +11,7 @@ public enum FxUnits {
     Chopper
 }
 
-// The continuous controls, 0..1. Set through Player.SetFxKnob, from the panel and from MIDI alike.
+// The continuous controls, 0..1. Set through Deck.SetFxKnob, from the panel and from MIDI alike.
 public enum FxKnobs {
     ReverbSize,
     ReverbTone,
@@ -23,7 +23,7 @@ public enum FxKnobs {
 }
 
 // The lengths that are picked from a short list of beat values rather than turned. Set through
-// Player.StepFx and Player.SetFxStepperAt.
+// Deck.StepFx and Deck.SetFxStepperAt.
 public enum FxSteppers {
     DelayTime,
     FlangerRate,
@@ -40,7 +40,7 @@ public enum FxSteppers {
 //
 //   flanger, delay, reverb  one DSP on the tempo stream, after the EQ, the key shift and the filter,
 //                           in that order: a flanged sound echoes, and the echoes reverberate. They
-//                           are timed from the tempo as heard (BeatSeconds), which the Player
+//                           are timed from the tempo as heard (BeatSeconds), which the Deck
 //                           refreshes on its playback tick.
 //
 // Both sit upstream of the mixer, so the deck's volume fader and the crossfader still apply after
@@ -49,7 +49,7 @@ public enum FxSteppers {
 // A third stream carries the tail once the deck stops. Pausing a deck pauses its splitters in the
 // mixers, so nothing pulls the chain any more and the DSP above is never called again: a delay was
 // cut dead in the middle of its repeats, and came back stale on the next play. The tail stream
-// (TailStream) is a user stream the Player routes exactly like the deck; while it runs it feeds
+// (TailStream) is a user stream the Deck routes exactly like the deck; while it runs it feeds
 // the flanger, delay and reverb silence, so the repeats ring out and die away as they would on a
 // mixer's FX unit. The deck itself is still paused in the mixer, as before, so nothing about
 // position, scratching or sync changes. StartTail and StopTail hand the effects between the two;
@@ -139,7 +139,7 @@ public sealed class DeckEffects {
     private volatile bool tailing;
     private volatile bool tailFinished;
 
-    // The tail's stream, for the Player to split into its outputs; 0 when nothing is attached.
+    // The tail's stream, for the Deck to split into its outputs; 0 when nothing is attached.
     public int TailStream => Volatile.Read(ref tail)?.Stream ?? 0;
 
     // Running a tail right now: the deck has stopped and something is still ringing.
@@ -157,7 +157,7 @@ public sealed class DeckEffects {
     private MainBinding? main;
     private ChopperBinding? chopper;
 
-    // Hooks the effects into a freshly built chain. Called every time the Player builds one,
+    // Hooks the effects into a freshly built chain. Called every time the Deck builds one,
     // because freeing a stream frees its DSPs with it.
     public void Attach(int tempoStream, int engineStream, ScratchEngine engine, Func<BeatGrid> grid, int sampleRate, int channels) {
         Detach();
@@ -183,7 +183,7 @@ public sealed class DeckEffects {
             Bass.BASS_ChannelSetDSP(engineStream, ChopperProc, IntPtr.Zero, ChopperPriority);
         }
 
-        // Same format as the tempo stream it stands in for, so the Player can give it the same
+        // Same format as the tempo stream it stands in for, so the Deck can give it the same
         // speaker matrix. A decode stream: it only produces anything while a mixer pulls it.
         if(tempoStream != 0) {
             int tailStream = Bass.BASS_StreamCreate(sampleRate, channels, BASSFlag.BASS_SAMPLE_FLOAT | BASSFlag.BASS_STREAM_DECODE,
@@ -199,7 +199,7 @@ public sealed class DeckEffects {
 
     // Forgets the current streams. The DSPs go with the streams when those are freed; this only
     // stops the lookup from pointing at handles BASS may hand out again. The tail stream is this
-    // class's own, so it is freed here - after the Player has unplugged the splitters reading it.
+    // class's own, so it is freed here - after the Deck has unplugged the splitters reading it.
     public void Detach() {
         MainBinding? m = Volatile.Read(ref main);
         if(m != null) attached.TryRemove(m.Stream, out _);
@@ -224,7 +224,7 @@ public sealed class DeckEffects {
     // ---------------------------------------------------------------- tail
 
     // The deck has just been paused in the mixer. True if anything is still ringing, in which case
-    // the effects now belong to the tail stream and the Player should start its splitters.
+    // the effects now belong to the tail stream and the Deck should start its splitters.
     //
     // Only the delay and reverb count. A flanger's line is a few milliseconds long, so there is
     // nothing to let ring - and with only the flanger on, a stopped deck should simply stop.
@@ -247,7 +247,7 @@ public sealed class DeckEffects {
         }
     }
 
-    // True once after a tail has died away by itself, so the Player can pause its splitters rather
+    // True once after a tail has died away by itself, so the Deck can pause its splitters rather
     // than pull silence through the mixers for as long as the deck stays stopped. Reading clears it.
     public bool ConsumeTailFinished() {
         if(!tailFinished) return false;

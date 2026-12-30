@@ -15,7 +15,7 @@ namespace Diyokee {
     // with BASS_ERROR_FORMAT - which it did, silently, from the day the matrix arrived. So the
     // encoder runs on a stereo dummy stream instead, and a DSP on the master mixer feeds it a
     // downmix of the speakers the master is routed to, picked out with the row layout
-    // Player.GetSpeakersMatrix writes. The encoding itself is queued off the mixer's thread.
+    // Deck.GetSpeakersMatrix writes. The encoding itself is queued off the mixer's thread.
     public static class StreamEncoder {
         public enum States { Off, Running, NoOutput, Failed }
 

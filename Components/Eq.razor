@@ -1,103 +1,12 @@
-﻿@using static Diyokee.Settings
-
-@* The EQ profile is chosen in the settings dialog. Right-click still does nothing here rather
+﻿@* The EQ profile is chosen in the settings dialog. Right-click still does nothing here rather
    than open the browser's own menu over the deck. *@
 <div class="knobs-container" @oncontextmenu:preventDefault="true">
-    <Knob Name="HI" @ref="eqHi" ValueChanged="ApplyEqHi" />
-    <Knob Name="MID" @ref="eqMid" ValueChanged="ApplyEqMid" />
-    <Knob Name="LOW" @ref="eqLow" ValueChanged="ApplyEqLow" />
+    <Knob Name="HI" Value="@Deck.EqHi" ValueChanged="Deck.SetEqHi" />
+    <Knob Name="MID" Value="@Deck.EqMid" ValueChanged="Deck.SetEqMid" />
+    <Knob Name="LOW" Value="@Deck.EqLow" ValueChanged="Deck.SetEqLow" />
 </div>
 
 @code {
-    private Knob? eqHi;
-    private Knob? eqMid;
-    private Knob? eqLow;
-    private EqualizerProfile eqProfile = default!;
-
-    private bool enableMouseEvents = true;
-    public bool EnableMouseEvents {
-        get => enableMouseEvents;
-        set {
-            if(eqHi != null) eqHi.EnableMouseEvents = value;
-            if(eqMid != null) eqMid.EnableMouseEvents = value;
-            if(eqLow != null) eqLow.EnableMouseEvents = value;
-        }
-    }
-
-    public EqualizerProfile EqProfile {
-        get => eqProfile;
-        set {
-            eqProfile = value;
-
-            ApplyEqHi(eqValues.Hi);
-            ApplyEqMid(eqValues.Mid);
-            ApplyEqLow(eqValues.Low);
-        }
-    }
-
-    public struct EqValues {
-        public double Hi;
-        public double Mid;
-        public double Low;
-    }
-    private EqValues eqValues = new();
-
     [Parameter]
-    public EventCallback<EqValues> ValueChanged { get; set; }
-
-    public Eq() {
-        eqValues.Hi = 0.5;
-        eqValues.Mid = 0.5;
-        eqValues.Low = 0.5;
-
-        EqProfile = Program.Settings.EqualizerProfiles[0];
-    }
-
-    public void Reset() {
-        eqHi?.SetValue(0.5);
-        eqMid?.SetValue(0.5);
-        eqLow?.SetValue(0.5);
-    }
-
-    public async void ApplyEqHi(double value) {
-        eqValues.Hi = value;
-        await ValueChanged.InvokeAsync(eqValues);
-    }
-
-    public async void ApplyEqMid(double value) {
-        eqValues.Mid = value;
-        await ValueChanged.InvokeAsync(eqValues);
-    }
-
-    public async void ApplyEqLow(double value) {
-        eqValues.Low = value;
-        await ValueChanged.InvokeAsync(eqValues);
-    }
-
-    public async void UpdateKnobs() {
-        if(eqHi != null && eqHi.Value != eqValues.Hi || true) await eqHi!.SetValue(eqValues.Hi, true);
-        if(eqMid != null && eqMid.Value != eqValues.Mid) await eqMid!.SetValue(eqValues.Mid, true);
-        if(eqLow != null && eqLow.Value != eqValues.Low) await eqLow!.SetValue(eqValues.Low, true);
-    }
-
-    // public async void SetEqValues(EqValues values) {
-    //     eqValues = values;
-    //     if(eqHi?.Value != values.Hi) eqHi?.SetValue(values.Hi);
-    //     if(eqMid?.Value != values.Mid) eqMid?.SetValue(values.Mid);
-    //     if(eqLow?.Value != values.Low) eqLow?.SetValue(values.Low);
-    // }
-
-    public Eq.EqValues GetEqValues() {
-        return eqValues;
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender) {
-        if(firstRender) {
-            eqHi?.SetInitialValue(eqValues.Hi);
-            eqMid?.SetInitialValue(eqValues.Mid);
-            eqLow?.SetInitialValue(eqValues.Low);
-
-            await InvokeAsync(StateHasChanged);
-        }
-    }
+    public Deck Deck { get; set; } = null!;
 }

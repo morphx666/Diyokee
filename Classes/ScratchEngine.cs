@@ -3,7 +3,7 @@ using Un4seen.Bass;
 
 namespace Diyokee;
 
-// Owns playback position and playback speed for a Player.
+// Owns playback position and playback speed for a Deck.
 //
 // The engine is a user (STREAMPROC) stream sitting where the BASS_FX reverse stream used to be:
 // master decode stream -> ScratchEngine -> gain -> tempo -> FX -> splitters -> device mixers.
@@ -181,7 +181,7 @@ public sealed class ScratchEngine : IDisposable {
 
     // Stopped is distinct from Idle: after braking to a halt the deck must stay halted. Idle
     // targets play speed, so without it the platter would spin straight back up in the gap before
-    // the Player notices the brake completed and pauses the deck.
+    // the Deck notices the brake completed and pauses the deck.
     private enum State { Idle, Touched, Releasing, Stopped }
     private volatile State state = State.Idle;
     private double gestureSpeed;               // requested speed while the platter is held
@@ -295,7 +295,7 @@ public sealed class ScratchEngine : IDisposable {
     // ---------------------------------------------------------------- control side
 
     // Asks for the playhead to move. The caller must then flush the chain (see
-    // Player.SeekSeconds) so the new position is heard immediately rather than after the
+    // Deck.SeekSeconds) so the new position is heard immediately rather than after the
     // buffered audio drains.
     public void RequestSeek(double seconds) {
         if(seconds < 0) seconds = 0;
@@ -303,7 +303,7 @@ public sealed class ScratchEngine : IDisposable {
         if(max > 0 && seconds > max) seconds = max;
 
         // Deliberately does no I/O and takes no lock. This is called from the UI thread, from the
-        // 30ms scrub loop, and from the 1ms loop in Player.Play that waits for the other deck's
+        // 30ms scrub loop, and from the 1ms loop in Deck.Play that waits for the other deck's
         // beat before seeking and starting - so anything that can block here lands squarely on the
         // paths where latency shows.
         //
@@ -346,7 +346,7 @@ public sealed class ScratchEngine : IDisposable {
     }
 
     // Where the hand has taken the record, as a signed displacement in source seconds since the
-    // platter was grabbed. This is what the Player feeds; SetGestureSpeed above stays for callers
+    // platter was grabbed. This is what the Deck feeds; SetGestureSpeed above stays for callers
     // that genuinely know a speed, which is how the test harness drives exact rates.
     public void SetGestureTarget(double offsetSeconds) {
         if(double.IsNaN(offsetSeconds) || double.IsInfinity(offsetSeconds)) return;
@@ -363,8 +363,8 @@ public sealed class ScratchEngine : IDisposable {
     // Lifts the halt left behind by a braked release, so the deck runs again. Called when
     // playback is (re)started.
     //
-    // It also CANCELS a brake still in progress, and drops any completion the Player has not
-    // collected yet. Both matter because the brake finishes on the audio thread while the Player
+    // It also CANCELS a brake still in progress, and drops any completion the Deck has not
+    // collected yet. Both matter because the brake finishes on the audio thread while the Deck
     // notices it up to 30ms later, in MonitorPlayback - so pressing play in that window used to
     // start the deck and then have the late completion pause it again a moment afterwards. The
     // deck crept forward and stopped, seemingly on its own.
@@ -383,7 +383,7 @@ public sealed class ScratchEngine : IDisposable {
         fadeInRequested = true;
     }
 
-    // True once after a braked release has actually reached a standstill, so the Player can stop
+    // True once after a braked release has actually reached a standstill, so the Deck can stop
     // the deck. Reading it clears it.
     public bool ConsumeBrakeCompleted() {
         if(!brakeCompleted) return false;
@@ -441,7 +441,7 @@ public sealed class ScratchEngine : IDisposable {
     // until it was deliberately re-armed.
     private long armedEndFrame;
 
-    // Arms the wrap boundary immediately. Called by the Player when a loop is started, or when a
+    // Arms the wrap boundary immediately. Called by the Deck when a loop is started, or when a
     // resize should take effect at once rather than at the next wrap.
     public void ArmLoop(double endSeconds) {
         Volatile.Write(ref armedEndFrame, (long)(endSeconds * sampleRate));
@@ -915,7 +915,7 @@ public sealed class ScratchEngine : IDisposable {
     // One lock-hold's worth of filling; returns true if there is more to do.
     //
     // Taking the lock per STEP rather than around the whole window is deliberate. A seek prefills
-    // on the caller's thread, and the beat-sync loop in Player.Play polls every 1ms and seeks the
+    // on the caller's thread, and the beat-sync loop in Deck.Play polls every 1ms and seeks the
     // instant the other deck hits a beat - so queueing that seek behind three seconds of decoding
     // put a multi-millisecond stall exactly where alignment is decided. One chunk is a few hundred
     // microseconds, and the whole window still fills in the same number of decodes.
@@ -1131,7 +1131,7 @@ public sealed class ScratchEngine : IDisposable {
     // ---------------------------------------------------------------- teardown
 
     public void Dispose() {
-        if(disposed) return;                   // Player nulls the field after this, but be safe
+        if(disposed) return;                   // Deck nulls the field after this, but be safe
         disposed = true;
         wake.Set();
 

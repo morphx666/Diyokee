@@ -255,48 +255,6 @@
     <div class="filename ellipsis">@edit.Filename</div>
 </ModalDialog>
 
-<script>
-    // Opens a dropdown in place. The list is `position: fixed` (see ModalDialog.razor.scss), so it
-    // has to be put under its input by hand. Nothing here may scroll anything but the list itself:
-    // this used to call scrollIntoView(), which also scrolls every ancestor - the dialog body
-    // included - and that is what shoved the whole form upwards.
-    placeAutocomplete = (attempt = 0) => {
-        // The list only gains `show` once Blazor's render lands, which can be after this call.
-        const list = document.querySelector(".field .autocomplete.show");
-        if(list === null) {
-            if(attempt < 20) window.setTimeout(() => placeAutocomplete(attempt + 1), 50);
-            return;
-        }
-
-        // A fixed element inside a transformed ancestor is positioned against that ancestor, not
-        // the viewport. Measure where (0, 0) actually lands instead of assuming either.
-        // Anchored on the input, not its container: the notation input carries a left margin, so
-        // the container starts a few pixels to the left of the box the user actually sees.
-        const input = list.parentElement.querySelector("input") ?? list.parentElement;
-        const anchor = input.getBoundingClientRect();
-        list.style.top = "0px";
-        list.style.left = "0px";
-        const origin = list.getBoundingClientRect();
-        list.style.top = `${anchor.bottom - origin.top}px`;
-        list.style.left = `${anchor.left - origin.left}px`;
-
-        // At least as wide as the box, wider only when an item needs it. The scrollbar is laid
-        // over a fit-content width rather than added to it, so whatever it hides is added back.
-        list.style.width = "";
-        list.style.minWidth = `${anchor.width}px`;
-        const hidden = list.scrollWidth - list.clientWidth;
-        if(hidden > 0) list.style.width = `${list.offsetWidth + hidden}px`;
-
-        list.style.visibility = "visible";
-
-        const selected = list.querySelector(".item.selected");
-        if(selected !== null) list.scrollTop = selected.offsetTop;
-
-        // The field owns the blur that closes the list, so it needs the focus.
-        list.closest(".field")?.focus({ preventScroll: true });
-    }
-</script>
-
 @code {
     private ModalDialog dialog = default!;
     private Player? player = default!;
@@ -318,9 +276,6 @@
     private int lastMinValue;
     private int lastSecValue;
     private int lastMsValue;
-
-    [Parameter]
-    public Files FilesComponent { get; set; } = null!;
 
     [Parameter]
     public EventCallback OnClose { get; set; } = default!;
@@ -352,7 +307,7 @@
     // deck A's MIDI here (see HandlePreviewMidiEvent there), so this has to go null the moment
     // the dialog does - otherwise the controller would keep driving a deck nobody can see. The
     // @ref is set a render before Open() is called, hence the IsOpen test rather than a null one.
-    public Player? PreviewPlayer => dialog is { IsOpen: true } ? player : null;
+    public Deck? PreviewDeck => dialog is { IsOpen: true } ? player?.Deck : null;
 
     private bool gridEditing;
 
@@ -413,7 +368,7 @@
         }
 
         gridMessage = "";
-        await player.RefreshBeatGrid();
+        player.Deck.RefreshBeatGrid();
     }
 
     private bool gridAligning;
@@ -441,7 +396,7 @@
             bpmBeforeAuto ??= edit.BPM;
 
             BeatAlign.Report report = BeatAlign.Apply(edit, onsets);
-            if(report.Changed) await player.RefreshBeatGrid();
+            if(report.Changed) player.Deck.RefreshBeatGrid();
 
             gridMessage = report.Summary;
         } catch(Exception ex) {
@@ -456,7 +411,7 @@
 
     private async Task Save() {
         File.ApplyEditsFrom(edit);
-        await FilesComponent.UpdateFile(File);
+        await Program.Library.SaveEdits(File);
 
         // Rebuild the working copy from what was actually persisted. The clone is only refreshed
         // when the dialog is opened on a DIFFERENT file, so without this, reopening it on the same
@@ -471,7 +426,7 @@
     }
 
     public void Close() {
-        player!.Stop(false);
+        player!.Deck.Stop(false);
         genresAcVisible = false;
         albumsAcVisible = false;
 
@@ -484,7 +439,7 @@
             if(lastHrValue == value) return;
             lastHrValue = value;
             edit.DownbeatAt = DFile.ParseTime(value, DownbeatAtMinutes, DownbeatAtSeconds, DownbeatAtMilliSeconds);
-            player!.SetParameters();
+            player!.Deck.SetParameters();
         }
     }
 
@@ -494,7 +449,7 @@
             if(lastMinValue == value) return;
             lastMinValue = value;
             edit.DownbeatAt = DFile.ParseTime(DownbeatAtHours, value, DownbeatAtSeconds, DownbeatAtMilliSeconds);
-            player!.SetParameters();
+            player!.Deck.SetParameters();
         }
     }
 
@@ -504,7 +459,7 @@
             if(lastSecValue == value) return;
             lastSecValue = value;
             edit.DownbeatAt = DFile.ParseTime(DownbeatAtHours, DownbeatAtMinutes, value, DownbeatAtMilliSeconds);
-            player!.SetParameters();
+            player!.Deck.SetParameters();
         }
     }
 
@@ -514,7 +469,7 @@
             if(lastMsValue == value) return;
             lastMsValue = value;
             edit.DownbeatAt = DFile.ParseTime(DownbeatAtHours, DownbeatAtMinutes, DownbeatAtSeconds, value);
-            player!.SetParameters();
+            player!.Deck.SetParameters();
         }
     }
 
@@ -522,17 +477,17 @@
         get => edit.BPM;
         set {
             edit.BPM = value;
-            player!.SetParameters();
+            player!.Deck.SetParameters();
         }
     }
 
     private async void ReCalcBpm() {
-        BPM = FilesComponent.CalcBpm(edit);
+        BPM = TrackLibrary.CalcBpm(edit);
         await InvokeAsync(StateHasChanged);
     }
 
     private async void ReCalcDownbeat() {
-        edit.DownbeatAt = FilesComponent.CalcDownbeat(edit);
+        edit.DownbeatAt = TrackLibrary.CalcDownbeat(edit);
         await InvokeAsync(StateHasChanged);
     }
 
@@ -550,8 +505,8 @@
     }
 
     private void ReSetDownbeat() {
-        edit.DownbeatAt = player!.WaveformHeadToSeconds(player.PlaybackHead);
-        player!.SetParameters();
+        edit.DownbeatAt = player!.Deck.WaveformHeadToSeconds(player.Deck.PlaybackHead);
+        player!.Deck.SetParameters();
     }
 
     private async void BpmMultiply(double factor) {
@@ -586,8 +541,8 @@
 
                 while(player == null) await Task.Delay(60);
 
-                player.WaveformBarWidth = Program.Settings.Playback.WaveformZoom;
-                player.ForceSendToMonitor();
+                player.Deck.WaveformBarWidth = Program.Settings.Playback.WaveformZoom;
+                player.Deck.ForceSendToMonitor();
                 dialog.Open();
             });
         }

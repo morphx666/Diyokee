@@ -41,7 +41,7 @@ public class MediaProviderLocal : MediaProviderBase {
         return [.. new DirectoryInfo(path)
                         .EnumerateFiles()
                         .Where(f => !f.Name.StartsWith("._"))
-                        .Where(f => supportedExtensions.Contains(f.Extension))
+                        .Where(f => SupportedExtensions.Contains(f.Extension))
                         .OrderBy(f => f.Name)
                         .Select(f => f.Name)];
     }
@@ -54,7 +54,7 @@ public class MediaProviderLocal : MediaProviderBase {
 
         return [.. new DirectoryInfo(path)
                         .EnumerateFiles("*" + query + "*", recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)
-                        .Where(f => supportedExtensions.Contains(f.Extension))
+                        .Where(f => SupportedExtensions.Contains(f.Extension))
                         .OrderBy(f => f.Name)
                         .Select(f => Path.GetRelativePath(relativePath, f.FullName))];
     }

@@ -6,6 +6,9 @@ namespace Diyokee {
     // dotnet ef migrations add "Added ReplayGain"
     // dotnet ef database update
     public class DFile : ICloneable {
+        // How much audio one bar of the waveform covers, in seconds.
+        public const double TimeSlice = 0.05;
+
         public class CuePoint {
             public int Id { get; set; }
             public double Position { get; set; } = 0;
@@ -50,6 +53,10 @@ namespace Diyokee {
         public List<CuePoint> CuePoints { get; set; } = [];
         public List<BeatGridMarker> BeatGridMarkers { get; set; } = [];
         [NotMapped] public bool IsValid { get; set; } = true;
+
+        // Listed but not analysed yet: only the file name means anything. Such an entry must never
+        // stand in for the same track already on a deck.
+        [NotMapped] public bool IsPlaceholder { get; set; } = false;
 
         private string waveformUnZipped = "";
         public string WaveformUnZipped {

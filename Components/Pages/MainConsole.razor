@@ -1,9 +1,11 @@
 ﻿@using Diyokee
 @using Diyokee.MediaProviders
-@using Un4seen.Bass.AddOn.Midi
 @using static Diyokee.Settings
 @inject IJSRuntime JS
+@inject UiBusyState Busy
+@inject ConsoleConnection Connection
 @implements IDisposable
+@implements IConsolePage
 
 @page "/"
 
@@ -18,6 +20,7 @@
      tabindex="0"
      @onkeydown="HandleKeyDown"
      @onkeyup="HandleKeyUp"
+     @onmousedown="Used"
      @onfocusout="HandleFocusOut"
      @onkeydown:preventDefault="false"
      @onkeyup:preventDefault="false">
@@ -28,14 +31,14 @@
            instead of squeezing the decks. *@
         <div class="fx-row @(Program.Settings.Playback.FxPanelExpanded ? "expanded" : "")" @ref="fxRow">
             <div class="fx-deck">
-                <FxPanel Player="player1" Expanded="Program.Settings.Playback.FxPanelExpanded" />
+                <FxPanel Deck="Mixer.DeckA" Expanded="Program.Settings.Playback.FxPanelExpanded" />
             </div>
             <div class="fx-toggle" title="Show or hide the effects" @onclick="ToggleFxPanel">
                 <span>FX</span>
                 <i class="fa-solid @(Program.Settings.Playback.FxPanelExpanded ? "fa-chevron-up" : "fa-chevron-down")"></i>
             </div>
             <div class="fx-deck">
-                <FxPanel Player="player2" Expanded="Program.Settings.Playback.FxPanelExpanded" />
+                <FxPanel Deck="Mixer.DeckB" Expanded="Program.Settings.Playback.FxPanelExpanded" />
             </div>
         </div>
 
@@ -43,46 +46,49 @@
             <div class="player">
                 <Player
                     Settings="Program.Settings.Playback.Players[0]"
-                    File="@player1File"
-                    RequestedFileCue="() => LoadSelectedFile(player1)"
-                    OtherPlayer="@player2"
-                    @ref="player1" />
+                    Deck="Mixer.DeckA"
+                    RequestedFileCue="() => LoadFile(Mixer.DeckA, selectedFile)"
+                    FileDropped="() => LoadFile(Mixer.DeckA, filesComponent?.TakeDraggedFile())" />
             </div>
 
             <div class="global-controls">
-                <Knob Name="GAIN" @ref="mainGain" RangeFromCenter="false" ValueChanged="ApplyMainGain" />
-                <div class="button-thin" @onclick="OpenSettingsDialog"><i class="fa-solid fa-gear"></i></div>
+                <Knob Name="GAIN" @ref="mainGain" RangeFromCenter="false" Value="Mixer.Gain" ValueChanged="Mixer.SetGain" />
+                <div class="below">
+                    @if(here.Length > 1) {
+                        <div class="connected" title="@($"{here.Length} connected: {string.Join(", ", here)}")"><i class="fa-solid fa-user-group"></i>@here.Length</div>
+                    }
+                    <div class="button-thin" @onclick="OpenSettingsDialog"><i class="fa-solid fa-gear"></i></div>
+                </div>
             </div>
 
             <div class="player">
                 <Player
                     Settings="Program.Settings.Playback.Players[1]"
-                    File="@player2File"
-                    RequestedFileCue="() => LoadSelectedFile(player2)"
-                    OtherPlayer="@player1"
-                    @ref="player2" />
+                    Deck="Mixer.DeckB"
+                    RequestedFileCue="() => LoadFile(Mixer.DeckB, selectedFile)"
+                    FileDropped="() => LoadFile(Mixer.DeckB, filesComponent?.TakeDraggedFile())" />
             </div>
         </div>
 
         @if(Program.Settings.Playback.BeatmatchingDisplay) {
             <div class="beatmatching">
                 <BeatMatching
-                Player1="player1"
-                Player2="player2"
+                Deck1="Mixer.DeckA"
+                Deck2="Mixer.DeckB"
                 />
             </div>
         }
 
         <div class="mixer" @ref="mixerPanel">
             <div class="crossfade-controls">
-                <div class="button-3d" @onclick="() => HandleAutoCrossFade(-1)"><i class="fa-solid fa-caret-left"></i></div>
-                <Fader Orientation="Fader.Orientations.Horizontal" ValueChanged="ApplyCrossfaderVolume" DefaultValue="0.5" @ref="crossFader" />
-                <div class="button-3d" @onclick="() => HandleAutoCrossFade(+1)"><i class="fa-solid fa-caret-right"></i></div>
+                <div class="button-3d" @onclick="() => Mixer.AutoCrossfade(-1)"><i class="fa-solid fa-caret-left"></i></div>
+                <Fader Orientation="Fader.Orientations.Horizontal" Value="Mixer.Crossfader" ValueChanged="Mixer.SetCrossfader" DefaultValue="0.5" @ref="crossFader" />
+                <div class="button-3d" @onclick="() => Mixer.AutoCrossfade(+1)"><i class="fa-solid fa-caret-right"></i></div>
             </div>
             <div class="monitor-controls">
-                <Knob Name="Volume" @ref="monitorVolume" RangeFromCenter="false" Enabled="hasMonitorDevice" ValueChanged="ApplyMonitorVolume" />
+                <Knob Name="Volume" @ref="monitorVolume" RangeFromCenter="false" Enabled="hasMonitorDevice" Value="Mixer.MonitorVolume" ValueChanged="Mixer.SetMonitorVolume" />
                 <i class="fa-solid fa-volume-high"></i>
-                <Knob Name="Mix" @ref="monitorMix" Enabled="hasMonitorDevice" ValueChanged="ApplyMonitorMix" />
+                <Knob Name="Mix" @ref="monitorMix" Enabled="hasMonitorDevice" Value="Mixer.MonitorMix" ValueChanged="Mixer.SetMonitorMix" />
                 <i class="fa-solid fa-headphones-simple"></i>
             </div>
         </div>
@@ -104,7 +110,7 @@
                                 @onclick="() => {
                                 selectedMediaProvider = provider;
                                 // FIXME: Hopefully we can find an easier way to do this...
-                                selectedMediaProvider.InitialPath = Program.Settings.MediaProviders.First(mp => mp.Id == provider.Id).InitialPath;
+                                selectedMediaProvider.InitialPath = lastFolders.GetValueOrDefault(provider.Id, provider.InitialPath);
                                 SelectedFolderChanged(string.Empty);
                                 shouldRender = true;
                             }">
@@ -132,7 +138,23 @@
                 Provider="@selectedMediaProvider"
                 RelativePath="@selectedFolder"
                 SelectedFileChanged="SelectedFileChanged"
+                FileUpdated="UpdateLoadedFile"
+                TracksImported="HandleTracksImported"
+                Notice="ShowNotice"
                 @ref="filesComponent" />
+        </div>
+
+        <div class="notices">
+            @foreach(string computer in asking) {
+                <div class="notice" @key="computer">
+                    <span>@computer wants to join</span>
+                    <button class="allow" @onclick="() => Answer(computer, true)">Allow</button>
+                    <button @onclick="() => Answer(computer, false)">Refuse</button>
+                </div>
+            }
+            @if(notice != "") {
+                <div class="notice">@notice</div>
+            }
         </div>
 
         @if(showSettingsDialog) {
@@ -144,19 +166,19 @@
 </div>
 
 @code {
+    // The page draws the mixer and keeps nothing of its own but what is being browsed. Opening it
+    // must not change a thing in there.
+    private static Mixer Mixer => Program.Mixer;
+
     private List<IMediaProvider> mediaProviders = new();
     private IMediaProvider? selectedMediaProvider;
     private string selectedFolder = "";
 
     private DFile? selectedFile = null;
-    private DFile? player1File = null;
-    private DFile? player2File = null;
 
     private Files? filesComponent;
     private MediaProviderContainer? mediaProviderContainerUI;
 
-    private Player? player1;
-    private Player? player2;
     private Fader? crossFader;
 
     private bool showSettingsDialog = false;
@@ -175,23 +197,27 @@
     private Knob? mainGain = null!;
 
     private bool shouldRender = true;
-    private bool enableMidiEvents = true;
 
     private Dictionary<string, string> cssVariables = [];
 
-    private void LoadSelectedFile(Player? player) {
-        if(player!.IsPlaying && Program.Settings.Playback.LockOnPlay) return;
-
-        if(player == player1) {
-            player1File = selectedFile;
-        } else if(player == player2) {
-            player2File = selectedFile;
-        }
-        shouldRender = true;
+    private async Task LoadFile(Deck deck, DFile? file) {
+        if(file == null) return;
+        using(Busy.Begin()) await Mixer.Load(deck, file);
     }
+
+    // Tracks dropped on a deck have been copied here. The folder they go to gets a tab the first time,
+    // like any other the user adds.
+    private void HandleTracksImported() {
+        if(ImportedTracks.AddProvider()) Mixer.AnnounceSettings(false);
+    }
+
+    // Where this page last was in each provider. The settings have the last of anybody's, which is where
+    // a page that is opened starts.
+    private readonly Dictionary<string, string> lastFolders = [];
 
     private void SelectedFolderChanged(string folder) {
         if(selectedMediaProvider == null) return;
+        lastFolders[selectedMediaProvider.Id] = selectedMediaProvider.RootPath == folder ? "" : folder;
 
         Program.Settings.MediaProviders.ForEach(mp => {
             if(mp.Id == selectedMediaProvider.Id) {
@@ -202,38 +228,47 @@
         shouldRender = true;
     }
 
-    private void SelectedFileChanged(DFile file) {
+    private async Task SelectedFileChanged(DFile file) {
         selectedFile = file;
         shouldRender = true;
 
-        if(player1!.File?.Filename == file.Filename) player1File = selectedFile;
-        if(player2!.File?.Filename == file.Filename) player2File = selectedFile;
+        if(Mixer.Decks.Any(d => d.File?.Filename == file.Filename && d.File != file)) await UpdateLoadedFile(file);
+    }
+
+    // The file list makes new objects every time it is filled - saving the settings refills it - so
+    // a loaded track moves over to the list's one, and an edit made through either is seen by both.
+    // Not before it has been analysed, though, nor if that failed: it would blank the deck.
+    private async Task UpdateLoadedFile(DFile file) {
+        if(file.IsPlaceholder || !file.IsValid) return;
+        await Mixer.Refresh(file);
     }
 
     // Shift suppresses beat snapping while it is held. It used to be written only here, so
-    // releasing it without pressing another key left SnapToBeatMarkers off for the rest of the
+    // releasing it without pressing another key left snapping off for the rest of the
     // session; and focus moving into a text field in a dialog meant the release was never seen at
     // all. Both now clear it, and both clear it towards snapping being ON, which is the state a
     // user who is not holding anything expects.
     private void HandleKeyUp(KeyboardEventArgs e) {
+        Used();
         mouseState.ShiftDown = e.ShiftKey;
     }
+
+    private bool Snap => !mouseState.ShiftDown;
 
     private void HandleFocusOut() {
         mouseState.ShiftDown = false;
     }
 
     private async Task HandleKeyDown(KeyboardEventArgs e) {
+        Used();
         mouseState.ShiftDown = e.ShiftKey;
         if(e.ShiftKey && e.CtrlKey) {
             switch(e.Code) {
                 case "KeyA":
-                    player1File = selectedFile;
-                    shouldRender = true;
+                    await LoadFile(Mixer.DeckA, selectedFile);
                     break;
                 case "KeyB":
-                    player2File = selectedFile;
-                    shouldRender = true;
+                    await LoadFile(Mixer.DeckB, selectedFile);
                     break;
                 case "KeyS":
                     await OpenSettingsDialog();
@@ -242,21 +277,87 @@
         }
     }
 
+    // Said to whoever is at this page, for a few seconds.
+    private string notice = "";
+    private async Task ShowNotice(string text) {
+        notice = text;
+        shouldRender = true;
+        await Task.Delay(4000);
+        if(notice != text) return;
+        notice = "";
+        shouldRender = true;
+    }
+
+    private IDisposable? settingsHold;
+
     private async Task OpenSettingsDialog() {
-        enableMidiEvents = false;
+        if(showSettingsDialog) return;
+
+        settingsHold = SharedDialog.Settings.TryOpen(() => Connection.IsUp, () => InvokeAsync(async () => {
+            CloseSettingsDialog(false);
+            await ShowNotice("Settings was opened on another screen");
+            StateHasChanged();
+        }));
+        if(settingsHold == null) {
+            await ShowNotice("Settings is open on another screen");
+            return;
+        }
         showSettingsDialog = true;
 
         shouldRender = true;
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task ToggleFxPanel() {
+    private void ToggleFxPanel() {
         Program.Settings.Playback.FxPanelExpanded = !Program.Settings.Playback.FxPanelExpanded;
-        shouldRender = true;
+        Mixer.AnnounceSettings(false);
+    }
 
-        // The divider sizes the decks from the mouse position less everything above and between
-        // them, measured when it last laid out - which no longer includes the FX row's new height.
-        if(playersResize != null) await playersResize.OnResize();
+    // On this page or on another.
+    private void HandleSettingsChanged(bool saved) => _ = InvokeAsync(async () => {
+        // The page that saved them does its own when the dialog closes.
+        if(!showSettingsDialog) SetMediaProviders(keep: true);
+        shouldRender = true;
+        StateHasChanged();
+        if(filesComponent != null) await filesComponent.Redraw();
+
+        // What takes room on the page may have come or gone, and the divider sizes the decks from the
+        // mouse position less everything above and between them, measured when it last laid out.
+        if(saved) await JS.InvokeVoidAsync("forceRefresh");
+        else if(playersResize != null) await playersResize.OnResize();
+    });
+
+    // ---------------------------------------------------------------- who else is here
+
+    private string[] here = [];
+    private string[] asking = [];
+
+    private void Answer(string computer, bool allow) {
+        Program.Consoles.Answer(computer, allow);
+        ShowWhoIsHere();
+    }
+
+    private void ShowWhoIsHere() {
+        var now = Program.Consoles.Now();
+        if(now.Here.SequenceEqual(here) && now.Asking.SequenceEqual(asking)) return;
+        (here, asking) = now;
+        shouldRender = true;
+    }
+
+    // Looked at rather than announced: a computer leaves by not being heard from for a while.
+    private readonly CancellationTokenSource closing = new();
+    private async Task WatchWhoIsHere() {
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
+        try {
+            while(await timer.WaitForNextTickAsync(closing.Token)) {
+                await InvokeAsync(() => {
+                    ShowWhoIsHere();
+                    if(shouldRender) StateHasChanged();
+                });
+            }
+        } catch(OperationCanceledException) {
+        } catch(ObjectDisposedException) {
+        }
     }
 
     private void HandleDividerResize((string name, double value) args) {
@@ -267,76 +368,48 @@
         }
     }
 
-    private void ApplyMonitorVolume(double value) {
-        monitorVolume?.SetValue(value);
-        player1?.SetMonitorVolume(value);
-        player2?.SetMonitorVolume(value);
+    // One of the mixer's four controls has moved, by whatever means.
+    private Paced showMixer = null!;
+    private void HandleMixerChanged() => showMixer.Ask();
+    private void ShowMixer() {
+        crossFader?.Show(Mixer.Crossfader);
+        mainGain?.Show(Mixer.Gain);
+        monitorVolume?.Show(Mixer.MonitorVolume);
+        monitorMix?.Show(Mixer.MonitorMix);
     }
 
-    private void ApplyMonitorMix(double value) {
-        monitorMix?.SetValue(value);
-        player1?.SetMonitorMix(value);
-        player2?.SetMonitorMix(value);
-    }
+    // What each tab was made from. With keep, one whose settings have not changed stays the same object:
+    // a new one fills the file list again, under whoever is searching it.
+    private readonly Dictionary<IMediaProvider, string> madeFrom = [];
 
-    private void ApplyMainGain(double value) {
-        mainGain?.SetValue(value);
-        value *= 2; // 0-1 to 0-2 range
-        player1?.SetGain((float)value);
-        player2?.SetGain((float)value);
-    }
-
-    private CancellationTokenSource? cancellationTokenSource = null;
-    private Task? crossfadeTask = null;
-    private void HandleAutoCrossFade(int direction) {
-        if(crossFader == null) return;
-
-        if(cancellationTokenSource == null) {
-            cancellationTokenSource = new CancellationTokenSource();
-        } else {
-            cancellationTokenSource.Cancel();
-            crossfadeTask?.Wait();
-            cancellationTokenSource.Dispose();
-            cancellationTokenSource = new CancellationTokenSource();
-        }
-
-        int duration = 2; // seconds
-        crossfadeTask = Task.Run(async () => {
-            while(!cancellationTokenSource.IsCancellationRequested) {
-                double value = crossFader.Value - direction / 100.0;
-                if(value < 0 || value > 1) break;
-                await crossFader.SetValue(value, true);
-                await Task.Delay(10 * duration);
-            }
-        }, cancellationTokenSource.Token);
-    }
-
-    private void ApplyCrossfaderVolume(double value) {
-        player1?.SetCrossFaderVolume(value >= 0.5 ? 1 : 2 * value);
-        player2?.SetCrossFaderVolume(value <= 0.5 ? 1 : 2 * (1 - value));
-    }
-
-    private void SetMediaProviders() {
+    private void SetMediaProviders(bool keep = false) {
+        Dictionary<string, IMediaProvider> kept = keep ? madeFrom.ToDictionary(m => m.Value, m => m.Key) : [];
+        madeFrom.Clear();
         this.mediaProviders.Clear();
+
+        void Add(Diyokee.Settings.MediaProvider mp, Func<IMediaProvider> make) {
+            string from = string.Join('\n', mp.Id, mp.Type, mp.Name, mp.RootDirectory, mp.AccountId, mp.RefreshToken);
+            if(!kept.TryGetValue(from, out IMediaProvider? provider)) provider = make();
+            madeFrom[provider] = from;
+            this.mediaProviders.Add(provider);
+        }
 
         HashSet<string> dropboxAccounts = [];
 
-        foreach(Diyokee.Settings.MediaProvider mp in Program.Settings.MediaProviders) {
+        foreach(Diyokee.Settings.MediaProvider mp in Program.Settings.MediaProviders.ToArray()) {
             if(mp.Type == "local") {
-                MediaProviderLocal nmp = new(mp.Id,
+                Add(mp, () => new MediaProviderLocal(mp.Id,
                                             mp.Name,
                                             string.IsNullOrEmpty(mp.RootDirectory)
                                                 ? MediaProviderLocal.DefaultDirectory
                                                 : mp.RootDirectory,
-                                            mp.InitialPath);
-                this.mediaProviders.Add(nmp);
+                                            mp.InitialPath));
             } else if(mp.Type == "dropbox") {
                 string refreshToken = Diyokee.Secrets.Unprotect(mp.RefreshToken);
                 if(string.IsNullOrEmpty(DropboxOAuth.AppKey) || string.IsNullOrEmpty(refreshToken) || string.IsNullOrEmpty(mp.AccountId)) continue;
                 DropboxConnection conn = DropboxConnection.GetOrCreate(mp.AccountId, refreshToken);
                 dropboxAccounts.Add(mp.AccountId);
-                MediaProviderDropbox nmp = new(mp.Id, mp.Name, conn, mp.RootDirectory, mp.InitialPath);
-                this.mediaProviders.Add(nmp);
+                Add(mp, () => new MediaProviderDropbox(mp.Id, mp.Name, conn, mp.RootDirectory, mp.InitialPath));
             }
         }
 
@@ -346,25 +419,22 @@
             MediaProviderLocal nmp = new("default", "default", MediaProviderLocal.DefaultDirectory);
             //throw new Exception("No valid media providers found");
         } else {
-            selectedMediaProvider = this.mediaProviders[0];
+            // The one being looked at, where it was, if it is still there.
+            string? current = selectedMediaProvider?.Id;
+            selectedMediaProvider = this.mediaProviders.FirstOrDefault(p => p.Id == current) ?? this.mediaProviders[0];
+            selectedMediaProvider.InitialPath = lastFolders.GetValueOrDefault(selectedMediaProvider.Id, selectedMediaProvider.InitialPath);
         }
     }
 
     private async void CloseSettingsDialog(bool update) {
         if(update) {
-            EqualizerProfile equalizerProfile = Program.Settings.EqualizerProfiles.FirstOrDefault(p => p.Name == Program.Settings.Playback.EqProfile) ?? Program.Settings.EqualizerProfiles[0];
-            player1!.EqControls.EqProfile = equalizerProfile;
-            player1!.SetTempoRange(Program.Settings.Playback.TempoRange);
-
-            player2!.EqControls.EqProfile = equalizerProfile;
-            player2!.SetTempoRange(Program.Settings.Playback.TempoRange);
-
             SetMediaProviders();
 
             await JS.InvokeVoidAsync("forceRefresh");
         }
 
-        enableMidiEvents = true;
+        settingsHold?.Dispose();
+        settingsHold = null;
         showSettingsDialog = false;
 
         shouldRender = true;
@@ -377,12 +447,21 @@
 
     protected override void OnInitialized() {
         base.OnInitialized();
-        Player.AudioDevicesChanged += HandleAudioDevicesChanged;
+        Deck.AudioDevicesChanged += HandleAudioDevicesChanged;
+        showMixer = new(InvokeAsync, ShowMixer);
+        Mixer.Changed += HandleMixerChanged;
+        Mixer.SettingsChanged += HandleSettingsChanged;
+        ShowWhoIsHere();
+        _ = WatchWhoIsHere();
     }
 
     public void Dispose() {
-        Player.AudioDevicesChanged -= HandleAudioDevicesChanged;
-        Program.MidiTools.OnMidiEvent -= HandleMidiEvent;
+        Deck.AudioDevicesChanged -= HandleAudioDevicesChanged;
+        Mixer.Changed -= HandleMixerChanged;
+        Mixer.SettingsChanged -= HandleSettingsChanged;
+        closing.Cancel();
+        Mixer.Detach(this);
+        settingsHold?.Dispose();
     }
 
     private void HandleAudioDevicesChanged() {
@@ -398,451 +477,50 @@
         return false;
     }
 
-    private bool IsPlaying => player1!.IsPlaying || player2!.IsPlaying;
+    // ---------------------------------------------------------------- what the mixer asks of the page
 
-    // The handler used to be an anonymous lambda subscribed here and never removed. MidiTools is
-    // a process-wide static that outlives any circuit, so every reconnect and every extra browser
-    // tab left another live handler on it and each MIDI event was processed once per handler -
-    // decks toggling twice on one button press, and a trace that cannot be read. It is a named
-    // method now so Dispose can take it back off.
     private bool midiNavigateFolders = true;
-    private readonly KeyTools midiKeyTools = new();
-    private readonly List<int> midiPressedKeys = [];
 
-    private void MidiMonitor() {
-        Program.MidiTools.OnMidiEvent += HandleMidiEvent;
-        Program.MidiTools.Start();
-    }
+    private long lastUsed = Environment.TickCount64;
+    private void Used() => Volatile.Write(ref lastUsed, Environment.TickCount64);
 
-    // Where BASS put the 0-127 value of a continuous control for this event type.
-    //
-    // BASS_MIDI_ConvertEvents gives a dedicated event type to the handful of CCs that have one -
-    // CC 7 becomes MIDI_EVENT_VOLUME, CC 11 MIDI_EVENT_EXPRESSION, CC 1 MIDI_EVENT_MODULATION -
-    // and for those param holds the value outright. Every other CC arrives as MIDI_EVENT_CONTROL
-    // with the value packed into the high byte and the controller number in the low one. Reading
-    // param the wrong way for the event at hand does not misread the value slightly, it reads a
-    // completely different number, so this is the only place that decides.
-    private static int MidiValue(BASS_MIDI_EVENT midiEvent) {
-        return midiEvent.eventtype == BASSMIDIEvent.MIDI_EVENT_CONTROL
-                ? (midiEvent.param >> 8) & 0xFF
-                : midiEvent.param;
-    }
+    bool IConsolePage.IsThere => Connection.IsUp;
+    string IConsolePage.Computer => Connection.Computer;
+    long IConsolePage.Turn => Program.Consoles.TurnOf(Connection.Computer);
+    long IConsolePage.LastUsed => Volatile.Read(ref lastUsed);
 
-    // How hard a button was pressed, with 0 meaning released.
-    //
-    // A note and an ordinary CC both carry it in the high byte. A button sent on one of the CCs
-    // BASS gives its own event type - CC 10 arrives as MIDI_EVENT_PAN, for one - carries it in
-    // param outright, so reading the high byte there gives 0 and every press looks like a release.
-    private static int MidiVelocity(BASS_MIDI_EVENT midiEvent) {
-        return midiEvent.eventtype is BASSMIDIEvent.MIDI_EVENT_NOTE or BASSMIDIEvent.MIDI_EVENT_CONTROL
-                ? (midiEvent.param >> 8) & 0xFF
-                : midiEvent.param;
-    }
+    bool IConsolePage.Snap => Snap;
+    Deck? IConsolePage.PreviewDeck => filesComponent?.PreviewDeck;
 
-    // The deck mappings the Track Properties preview can honour. It is a MinimalMode player: a
-    // waveform, a volume fader and the four transport buttons, and nothing else. There is no tempo
-    // fader, no EQ, no filters and no loop panel, and several of the Player methods behind those
-    // missing controls dereference them - UpdateSettings reads EqControls.EqProfile, SetTempo and
-    // SyncBPMToOtherPlayer read faderTempo - so this is a whitelist of what the preview actually
-    // has rather than a filtered copy of the deck switch below. Everything else is dropped, which
-    // is the point: a mapping with nowhere to go here must not fall through to the live deck A.
-    //
-    // Each of these has a visible counterpart in the dialog, so the controller and the screen
-    // agree about what just happened.
-    private void HandlePreviewMidiEvent(Player preview, string propertyName, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, int velocity) {
-        // Anything that moves the playhead or lights a button asks the preview to re-render, since
-        // nothing else is going to. The deck cases below get that from MainConsole's own render.
-        void Transport(Action action) {
-            action();
-            _ = preview.Refresh();
-        }
-
-        // Play is passed false throughout: the preview has no OtherPlayer, so there is nothing to
-        // drop in on and Play would take the plain path whatever it was handed.
-        switch(propertyName) {
-            case "PlayPause":
-                if(velocity > 0) Transport(() => preview.Play(false));
-                return;
-            case "Stop":
-                if(velocity > 0) Transport(() => preview.Stop(false));
-                return;
-            case "Cue":
-                Transport(() => {
-                    if(velocity > 0) preview.Play(false); else preview.Stop(true);
-                });
-                return;
-            case "SnapToBeatMarker":
-                if(velocity > 0) Transport(preview.SnapToClosestBeatMarker);
-                return;
-            case "Volume":
-                double volume = MidiValue(midiEvent) / 127.0;
-                InvokeAsync(() => preview.SetTrackVolume(volume));
-                return;
-            case "JogWheelForward":
-                if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) Transport(preview.JogWheelForward);
-                return;
-            case "JogWheelBackward":
-                if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) Transport(preview.JogWheelBackward);
-                return;
-
-            // Off the renderer, exactly as on the deck: the platter is a control path and the
-            // whole reason it does not go through InvokeAsync is that it must not queue behind a
-            // render. The waveform follows the audio on its own timer, so nothing is needed here.
-            case "JogTouch":
-                preview.JogTouchChanged(velocity > 0);
-                return;
-            case "JogWheel":
-                if(mapping.Mode != MidiControllerProfile.MappingModes.Relative) return;
-
-                preview.ScratchByTicks(
-                    MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat),
-                    mapping.TicksPerRevolution);
-                return;
-            case "JogBend":
-                // A paused preview scrubs, which is what this is for while gridding. A playing one
-                // would want to bend the tempo fader the deck version reaches for, and the preview
-                // has none - JogBendByTicks banks the ticks and ApplyPendingBend drops them.
-                if(mapping.Mode != MidiControllerProfile.MappingModes.Relative) return;
-
-                preview.JogBendByTicks(
-                    MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat),
-                    mapping.TicksPerRevolution);
-                return;
+    void IConsolePage.ToggleFoldersFiles() {
+        midiNavigateFolders = !midiNavigateFolders;
+        if(!midiNavigateFolders) {
+            InvokeAsync(() => {
+                filesComponent?.SelectDown();
+                filesComponent?.SelectUp();
+            });
         }
     }
 
-    private void HandleMidiEvent(string propertyName, string section, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, double timestamp) {
-        if(!enableMidiEvents) return;
+    void IConsolePage.ExpandFolder() => InvokeAsync(() => mediaProviderContainerUI?.FoldersUI?.ExpandSelectedFolder());
 
-        int velocity = MidiVelocity(midiEvent);
-
-        if(section == "general") {
-            switch(propertyName) {
-                case "FoldersFilesToggle":
-                    midiNavigateFolders = !midiNavigateFolders;
-                    if(!midiNavigateFolders) {
-                        InvokeAsync(filesComponent!.SelectDown);
-                        InvokeAsync(filesComponent!.SelectUp);
-                    }
-                    return;
-                case "ExpandFolder":
-                    InvokeAsync(mediaProviderContainerUI!.FoldersUI!.ExpandSelectedFolder);
-                    return;
-                case "Crossfader":
-                    // This read the whole param, which is right only for a crossfader on CC 11,
-                    // arriving as MIDI_EVENT_EXPRESSION - which is what the XDJ-RR sends, so it
-                    // worked there. The DDJ-SB3 sends CC 31, where param is (value << 8) | 31, and
-                    // the arithmetic collapsed to two reachable positions: 1 - 31/127 = 0.76 with
-                    // the fader at the very bottom, and a negative number that SetValue clamps to
-                    // 0 for every other value. Hence a smooth fader behaving like a two-way switch.
-                    double crossfaderValue = 1.0 - MidiValue(midiEvent) / 127.0;
-                    InvokeAsync(() => crossFader!.SetValue(crossfaderValue, true));
-                    return;
-                case "BrowseUp":
-                    if(mapping.Parameter != midiEvent.param) return;
-                    if(midiNavigateFolders) {
-                        InvokeAsync(mediaProviderContainerUI!.FoldersUI!.SelectUp);
-                    } else {
-                        InvokeAsync(filesComponent!.SelectUp);
-                    }
-                    return;
-                case "BrowseDown":
-                    if(mapping.Parameter != midiEvent.param) return;
-                    if(midiNavigateFolders) {
-                        InvokeAsync(mediaProviderContainerUI!.FoldersUI!.SelectDown);
-                    } else {
-                        InvokeAsync(filesComponent!.SelectDown);
-                    }
-                    return;
-                case "Gain":
-                    // The mirror of the crossfader bug, and reachable the same way: assuming the
-                    // value is always in the high byte reads 0 for every event of a type that puts
-                    // it in param, so a gain mapped to CC 11 would sit at zero and never move.
-                    double gainValue = MidiValue(midiEvent) / 127.0;
-                    InvokeAsync(() => mainGain!.SetValue(gainValue, true));
-                    return;
-            }
+    void IConsolePage.Browse(int direction) => InvokeAsync(() => {
+        if(midiNavigateFolders) {
+            if(direction < 0) mediaProviderContainerUI?.FoldersUI?.SelectUp(); else mediaProviderContainerUI?.FoldersUI?.SelectDown();
+        } else {
+            if(direction < 0) filesComponent?.SelectUp(); else filesComponent?.SelectDown();
         }
+    });
 
-        if(section.StartsWith("player")) {
-            // Deck A's controls drive the Track Properties preview for as long as that dialog is
-            // open. The dialog is modal, so the preview is the only deck the user can see or aim
-            // at, and a platter that still moved the real deck A would be acting on something
-            // hidden behind it. Deck B is deliberately left alone: it may well be what the room
-            // is hearing, and nothing about editing a track's grid says to take it away.
-            if(section == "player0" && filesComponent?.TrackPropertiesPlayer is Player preview) {
-                HandlePreviewMidiEvent(preview, propertyName, mapping, midiEvent, velocity);
-                return;
-            }
-
-            Player? targetPlayer = null;
-            if(section == "player0") targetPlayer = player1;
-            else if(section == "player1") targetPlayer = player2;
-            if(targetPlayer == null) return;
-
-            double value = MidiValue(midiEvent) / 127.0;
-
-            var PlayerAction = (Action fcn) => {
-                if(velocity > 0) {
-                    fcn();
-                    shouldRender = true;
-                    InvokeAsync(StateHasChanged);
-                }
-            };
-
-            switch(propertyName) {
-                case "PlayPause":
-                    if(velocity > 0) targetPlayer.Play(targetPlayer.SnapToBeatMarkers && Program.Settings.Playback.SyncPlayback);
-                    return;
-                case "Stop":
-                    if(velocity > 0) targetPlayer.Stop(false);
-                    return;
-                case "Cue":
-                    if(velocity > 0) {
-                        targetPlayer.Play(targetPlayer.SnapToBeatMarkers && Program.Settings.Playback.SyncPlayback);
-                    } else {
-                        targetPlayer.Stop(true);
-                    }
-                    return;
-                case "LoadSelectedFile":
-                    PlayerAction(() => {
-                        if(targetPlayer == player1) {
-                            player1File = selectedFile;
-                        } else if(targetPlayer == player2) {
-                            player2File = selectedFile;
-                        }
-                        shouldRender = true;
-                        if(!IsPlaying) InvokeAsync(StateHasChanged);
-                    });
-                    return;
-                case "LoopJumpLockToggle":
-                    PlayerAction(targetPlayer.ToggleLoopJumpSync);
-                    return;
-                case "LoopToggle":
-                    PlayerAction(targetPlayer.ToggleLoop);
-                    return;
-                case "LoopSizeIncrease":
-                    PlayerAction(targetPlayer.LoopSizeIncrease);
-                    return;
-                case "LoopSizeDecrease":
-                    PlayerAction(targetPlayer.LoopSizeDecrease);
-                    return;
-                case "JumpSizeIncrease":
-                    PlayerAction(targetPlayer.JumpSizeIncrease);
-                    return;
-                case "JumpSizeDecrease":
-                    PlayerAction(targetPlayer.JumpSizeDecrease);
-                    return;
-                case "JumpForward":
-                    PlayerAction(targetPlayer.JumpForward);
-                    return;
-                case "JumpBackward":
-                    PlayerAction(targetPlayer.JumpBackward);
-                    return;
-                // Held, not pressed: like the on-screen SYNC arrows, the tempo goes back to where
-                // it was when the button is let go, so the release has to get through too.
-                case "TempoUp":
-                    InvokeAsync(() => targetPlayer.TempoNudge(+1, velocity > 0));
-                    return;
-                case "TempoDown":
-                    InvokeAsync(() => targetPlayer.TempoNudge(-1, velocity > 0));
-                    return;
-                case "SnapToBeatMarker":
-                    PlayerAction(targetPlayer.SnapToClosestBeatMarker);
-                    return;
-                case "Volume":
-                    double volume = value;
-                    InvokeAsync(() => targetPlayer.SetTrackVolume(volume));
-                    return;
-                case "EqHi":
-                    InvokeAsync(() => {
-                        targetPlayer.EqControls.ApplyEqHi(value);
-                        targetPlayer.EqControls.UpdateKnobs();
-                    });
-                    return;
-                case "EqMid":
-                    InvokeAsync(() => {
-                        targetPlayer.EqControls.ApplyEqMid(value);
-                        targetPlayer.EqControls.UpdateKnobs();
-                    });
-                    return;
-                case "EqLow":
-                    InvokeAsync(() => {
-                        targetPlayer.EqControls.ApplyEqLow(value);
-                        targetPlayer.EqControls.UpdateKnobs();
-                    });
-                    return;
-                case "Color":
-                    targetPlayer.FilterControls.FiltersValues.Color = value;
-                    InvokeAsync(targetPlayer.FilterControls.UpdateKnobs);
-                    return;
-                case "JogWheelForward":
-                    if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) targetPlayer.JogWheelForward();
-                    return;
-                case "JogWheelBackward":
-                    if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) targetPlayer.JogWheelBackward();
-                    return;
-
-                // The two below are deliberately the only cases here that do not go through
-                // InvokeAsync. Everything else is a UI action and belongs on the renderer; a
-                // platter is a control path, and the whole point of taking it off the renderer is
-                // that it does not queue behind a render. They run on the MIDI callback thread.
-                case "JogTouch":
-                    targetPlayer.JogTouchChanged(velocity > 0);
-                    return;
-                case "JogWheel":
-                    // An absolute mapping here would be a mis-learn rather than a valid setup: a
-                    // platter has no position to report, so a value read as one is meaningless.
-                    if(mapping.Mode != MidiControllerProfile.MappingModes.Relative) return;
-
-                    targetPlayer.ScratchByTicks(
-                        MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat),
-                        mapping.TicksPerRevolution);
-                    return;
-                case "JogBend":
-                    if(mapping.Mode != MidiControllerProfile.MappingModes.Relative) return;
-
-                    targetPlayer.JogBendByTicks(
-                        MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat),
-                        mapping.TicksPerRevolution);
-                    return;
-                case "Tempo":
-                    double tempo = 1.0 - value;
-                    InvokeAsync(() => targetPlayer.SetTempo(tempo));
-                    return;
-                case "BpmMatch": {
-                    InvokeAsync(targetPlayer.SyncBPMToOtherPlayer);
-                    return;
-                }
-                case "FxReverb":
-                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Reverb);
-                    return;
-                case "FxDelay":
-                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Delay);
-                    return;
-                case "FxFlanger":
-                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Flanger);
-                    return;
-                case "FxChopper":
-                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Chopper);
-                    return;
-                case "FxReverbSize": FxKnob(FxKnobs.ReverbSize); return;
-                case "FxReverbTone": FxKnob(FxKnobs.ReverbTone); return;
-                case "FxReverbMix": FxKnob(FxKnobs.ReverbMix); return;
-                case "FxDelayFeedback": FxKnob(FxKnobs.DelayFeedback); return;
-                case "FxDelayMix": FxKnob(FxKnobs.DelayMix); return;
-                case "FxFlangerResonance": FxKnob(FxKnobs.FlangerResonance); return;
-                case "FxFlangerMix": FxKnob(FxKnobs.FlangerMix); return;
-                case "FxDelayTime": FxStepper(FxSteppers.DelayTime); return;
-                case "FxFlangerRate": FxStepper(FxSteppers.FlangerRate); return;
-                case "FxChopperStep": FxStepper(FxSteppers.ChopperStep); return;
-            }
-
-            void FxKnob(FxKnobs knob) {
-                double v = value;
-                InvokeAsync(() => targetPlayer.SetFxKnob(knob, v));
-            }
-
-            // The beat lengths take whatever the controller has in that spot - see PlayerMapping.
-            void FxStepper(FxSteppers stepper) {
-                if(midiEvent.eventtype == BASSMIDIEvent.MIDI_EVENT_NOTE) {
-                    if(velocity > 0) InvokeAsync(() => targetPlayer.StepFx(stepper, +1, wrap: true));
-                } else if(mapping.Mode == MidiControllerProfile.MappingModes.Relative) {
-                    int direction = Math.Sign(MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat));
-                    if(direction != 0) InvokeAsync(() => targetPlayer.StepFx(stepper, direction));
-                } else {
-                    double v = value;
-                    InvokeAsync(() => targetPlayer.SetFxStepperAt(stepper, v));
-                }
-            }
-        }
-
-        if(section == "keyboard") {
-            double pitch = 0;
-
-            switch(propertyName) {
-                case "Volume":
-                    if(player1 == null) return;
-
-                    double volume = midiEvent.param / 127.0;
-                    InvokeAsync(() => player1.SetTrackVolume(volume));
-                    return;
-                case "Pitch":
-                    if(player1 == null) return;
-
-                    pitch = (midiEvent.param - 8192) / 8192.0 * 12.0; // +/- 12 semitones
-                    player1.SetPitch(pitch);
-                    player1.FilterControls.FiltersValues.Key = pitch / 12.0 + 0.5;
-                    InvokeAsync(player1.FilterControls.UpdateKnobs);
-                    shouldRender = true;
-                    InvokeAsync(StateHasChanged);
-                    return;
-                default:
-                    // FirstKey and LastKey mark the ends of the playable range rather than two
-                    // separate actions, but MidiTools matches a note against both of them, so one
-                    // key press lands here twice. Acting on both played, pitched and stopped the
-                    // deck twice per press and pushed the key onto midiPressedKeys twice. Both
-                    // dispatches still happen - the settings dialog needs them to learn either
-                    // end of the range - so drop one of them here, where the action lives.
-                    if(propertyName != nameof(MidiControllerProfile.KeyboardMapping.FirstKey)) return;
-
-                    if(midiEvent.eventtype == BASSMIDIEvent.MIDI_EVENT_NOTE) {
-                        if(player1 == null || player1.File == null) return;
-
-                        int keyNumber = midiEvent.param & 0xFF;
-                        int keyVelocity = (midiEvent.eventtype == BASSMIDIEvent.MIDI_EVENT_NOTE) ? (midiEvent.param >> 8) & 0xFF : -1;
-
-                        if(keyVelocity > 0) {
-                            string key = midiKeyTools.FromMidiNote(keyNumber, KeyTools.Notations.American, true);
-                            double trackKeyNumber = midiKeyTools.ToMidiNote(player1.File.Key ?? key);
-                            pitch = keyNumber - trackKeyNumber;
-
-                            if(player1.IsPlaying) player1.Stop(true); // Force no polyphony
-
-                            player1.SetPitch(pitch);
-                            player1.FilterControls.FiltersValues.Key = pitch / 12.0 + 0.5;
-                            player1.Play(false);
-
-                            midiPressedKeys.Add(keyNumber);
-                        } else {
-                            int lastIndex = midiPressedKeys.LastIndexOf(keyNumber);
-                            if(lastIndex >= 0) midiPressedKeys.RemoveAt(lastIndex);
-                            if(midiPressedKeys.Count == 0) {
-                                player1.FilterControls.FiltersValues.Key = 0.5;
-                                player1.Stop(true);
-                            }
-                        }
-
-                        // FIXME: This looks like will cause way too many re-renders
-                        InvokeAsync(player1.FilterControls.UpdateKnobs);
-                        shouldRender = true;
-                        InvokeAsync(StateHasChanged);
-                    }
-                    return;
-            }
-        }
-    }
+    void IConsolePage.LoadSelectedFile(Deck deck) => InvokeAsync(() => LoadFile(deck, selectedFile));
 
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if(firstRender) {
+            Mixer.Attach(this);
+            Program.MidiTools.StartIfIdle();
+
             SetMediaProviders();
-
-            while(true) {
-                await Task.Delay(250);
-
-                if(player1 != null && player2 != null) {
-                    monitorVolume?.SetInitialValue(0.5);
-                    ApplyMonitorVolume(0.5);
-                    ApplyMonitorMix(0.5);
-                    ApplyMainGain(0.5);
-
-                    // The FX row was first drawn before the decks existed, so it has nothing in it.
-                    shouldRender = true;
-                    await InvokeAsync(StateHasChanged);
-
-                    break;
-                }
-            }
+            shouldRender = true;
 
             // TODO: Not sure what to do with this yet... maybe implement a theme editor?
             // using(HttpClient client = new()) {
@@ -862,8 +540,6 @@
             //         }
             //     }
             // }
-
-            MidiMonitor();
         }
 
         await InvokeAsync(StateHasChanged);

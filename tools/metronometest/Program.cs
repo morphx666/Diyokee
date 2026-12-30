@@ -7,12 +7,12 @@ using Un4seen.Bass.AddOn.Fx;
 //     dotnet run --project tools/metronometest/metronometest.csproj
 //
 // The source is a generated WAV of pure silence, played through the real ScratchEngine with the
-// metronome attached to its stream exactly as Player.CreateStreams attaches it. Anything in the
+// metronome attached to its stream exactly as Deck.CreateStreams attaches it. Anything in the
 // output is therefore click and nothing else, so every click's first sample can be found exactly
 // and compared with the beat it was meant to mark. No audio device and no listening.
 //
 // Group 7 swaps in a source that is not silent - a tone standing in for the track - to show the
-// deck's fader fades the track and not the click, set up the way Player.CreateStreams sets it up.
+// deck's fader fades the track and not the click, set up the way Deck.CreateStreams sets it up.
 //
 // The grid bends from 120 to 126 BPM a few bars in, so a click that followed a fixed tempo rather
 // than the grid would drift visibly after the bend. The downbeat sits on a fractional frame on
@@ -170,7 +170,7 @@ internal static class MetronomeTest {
     // Plays `seconds` of the track through a fresh engine with the metronome attached, pulling it
     // from whatever `pull` returns - the engine's own stream, or a tempo stream on top of it.
     //
-    // `fader`, when given, is set up as Player.CreateStreams sets it up for a deck carrying a
+    // `fader`, when given, is set up as Deck.CreateStreams sets it up for a deck carrying a
     // metronome: a volume FX on the engine's stream at Metronome.FaderPriority.
     static Render Run(Metronome metronome, Func<ScratchEngine, int> pull, int[] blocks, double seconds,
                       Action<ScratchEngine, long>? during = null, string? source = null, float? fader = null) {

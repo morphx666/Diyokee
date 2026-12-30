@@ -696,6 +696,51 @@
 
 // ---------------------------------------------------------------- Library panel
 
+// Looks like the location of a provider: see MediaProvider.razor.scss.
+.import-folder {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+
+    .caption {
+        font-size: 0.8rem;
+        color: var(--panel-background-color-light-light);
+    }
+
+    .location {
+        display: flex;
+        flex-direction: row;
+        gap: 2px;
+        margin-right: 2.5rem;       // where the providers' remove buttons are
+    }
+
+    input {
+        flex: 1 1 0;
+        min-width: 0;
+        text-overflow: ellipsis;
+
+        &::placeholder {
+            color: var(--text-white);
+            opacity: 0.55;
+        }
+    }
+
+    button {
+        height: 1.7em;
+        min-width: 1.9em;
+        padding: 0 0.4rem;
+        color: rgb(from var(--primary-light) r g b / 70%);
+        background: var(--panel-background-color-dark);
+        border: none;
+        cursor: pointer;
+        transition: color 250ms;
+
+        &:hover {
+            color: rgb(from var(--primary-light) r g b / 100%);
+        }
+    }
+}
+
 // A list that grows downwards. The column variables are read by MediaProvider.razor.scss as well,
 // so the titles here line up with the fields in every row.
 .media-providers {

@@ -6,6 +6,7 @@
 @using static Diyokee.DFile
 @using System.Runtime.CompilerServices
 @inject IJSRuntime JS
+@inject ConsoleConnection Connection
 @implements IAsyncDisposable
 
 <MouseSupport OnMouseEvent="@HandleMouseEvent">
@@ -72,7 +73,7 @@
 
     // Where the playhead was, in head units (pixels at the current zoom, before any tempo
     // scaling), how fast it was moving in head units a second, and when that was read on
-    // Player.ClockMs. The synced waveform extrapolates from this between readings.
+    // Deck.ClockMs. The synced waveform extrapolates from this between readings.
     //
     // One immutable object so the playback thread can replace it while the dispatcher reads it
     // without the three ever coming from different ticks. Head is a double: rounding it to whole
@@ -100,7 +101,7 @@
     public Modes Mode { get; set; } = Modes.AudioSynced;
 
     [Parameter]
-    public Player Player { get; set; } = null!;
+    public Deck Deck { get; set; } = null!;
 
     [Parameter]
     public bool BpmAwareScale { get; set; } = false;
@@ -168,16 +169,16 @@
     private bool ShowsRuler => Mode == Modes.AudioSynced && (ShowGridDetail || GridEditing);
 
     private IEnumerable<BeatHandle> GrabbableBeats() {
-        if(!GridEditing || Mode != Modes.AudioSynced || Player?.File == null || canvasWidth == 0) yield break;
+        if(!GridEditing || Mode != Modes.AudioSynced || Deck?.File == null || canvasWidth == 0) yield break;
 
-        double tempoFactor = BpmAwareScale ? Player.ReScaleTempoFader() + 1.0 : 1.0;
+        double tempoFactor = BpmAwareScale ? Deck.ReScaleTempoFader() + 1.0 : 1.0;
         double cw = canvasWidth / canvasRatio;
         double cw2 = canvasWidth / (canvasRatio * 2);
         double pbh = head / tempoFactor;
-        var anchors = Player.File.BeatGridMarkers;
+        var anchors = Deck.File.BeatGridMarkers;
 
-        foreach(var beat in Player.Grid.Beats) {
-            double x = beat.Seconds * Player.SecondsToPosX / tempoFactor + cw2 - pbh;
+        foreach(var beat in Deck.Grid.Beats) {
+            double x = beat.Seconds * Deck.SecondsToPosX / tempoFactor + cw2 - pbh;
             if(x < 0 || x >= cw) continue;
 
             var anchor = anchors.FirstOrDefault(a => Math.Abs(a.Position - beat.Seconds) < 1e-6);
@@ -188,16 +189,16 @@
     // The button in a beat's hover strip. Same operation double-clicking performs, but discoverable:
     // a plus on an ordinary beat makes it a reference, a cross on a reference removes it.
     private async Task TogglePinAt(double seconds) {
-        if(Player.File == null) return;
+        if(Deck.File == null) return;
 
-        var anchors = Player.File.BeatGridMarkers;
+        var anchors = Deck.File.BeatGridMarkers;
         if(anchors.Count == 0) {
-            if(Player.File.DownbeatAt < 0 || !(Player.File.BPM > 0)) return;
-            BeatGrid.Insert(anchors, Player.File.DownbeatAt, Player.File.BPM, true, isReference: true);
+            if(Deck.File.DownbeatAt < 0 || !(Deck.File.BPM > 0)) return;
+            BeatGrid.Insert(anchors, Deck.File.DownbeatAt, Deck.File.BPM, true, isReference: true);
         }
 
-        Player.Grid.TogglePin(anchors, seconds);
-        await Player.RefreshBeatGrid();
+        Deck.Grid.TogglePin(anchors, seconds);
+        Deck.RefreshBeatGrid();
     }
 
     public async Task ForceReRender() {
@@ -222,7 +223,7 @@
             return;
         }
 
-        bool contentChanged = Player != null && FullSignature() != fullSignature;
+        bool contentChanged = Deck != null && FullSignature() != fullSignature;
         if(contentChanged) forceReRender = true;
 
         if(contentChanged || lastPlaybackHead != PlaybackHead) {
@@ -243,13 +244,13 @@
         h.Add(ShowBarLines);
         h.Add(ShowGridDetail);
         h.Add(GridEditing);
-        h.Add(RuntimeHelpers.GetHashCode(Player.Peaks));
-        h.Add(RuntimeHelpers.GetHashCode(Player.Grid));
-        h.Add(Player.MaxPeak);
-        h.Add(Player.WaveformBarWidth);
-        h.Add(Player.SecondsToPosX);
+        h.Add(RuntimeHelpers.GetHashCode(Deck.Peaks));
+        h.Add(RuntimeHelpers.GetHashCode(Deck.Grid));
+        h.Add(Deck.MaxPeak);
+        h.Add(Deck.WaveformBarWidth);
+        h.Add(Deck.SecondsToPosX);
 
-        DFile? file = Player.File;
+        DFile? file = Deck.File;
         if(file != null) {
             h.Add(file.Duration);
             foreach(CuePoint cp in file.CuePoints) h.Add(cp.Position);
@@ -269,11 +270,11 @@
         h.Add(ShowGridDetail);
         h.Add(GridEditing);
         h.Add(tempoFactor);
-        h.Add(Player.WaveformBarWidth);
-        h.Add(Player.SecondsToPosX);
-        h.Add(RuntimeHelpers.GetHashCode(Player.Grid));    // replaced, never edited in place
+        h.Add(Deck.WaveformBarWidth);
+        h.Add(Deck.SecondsToPosX);
+        h.Add(RuntimeHelpers.GetHashCode(Deck.Grid));    // replaced, never edited in place
 
-        DFile? file = Player.File;
+        DFile? file = Deck.File;
         if(file != null) {
             h.Add(file.BPM);
             foreach(CuePoint cp in file.CuePoints) {
@@ -287,9 +288,9 @@
             }
         }
 
-        h.Add(Player.Loop.Enabled);
-        h.Add(Player.Loop.Start);
-        h.Add(Player.Loop.End);
+        h.Add(Deck.Loop.Enabled);
+        h.Add(Deck.Loop.Start);
+        h.Add(Deck.Loop.End);
 
         h.Add(RuntimeHelpers.GetHashCode(ghostBeats));
         h.Add(draggedBeat);
@@ -303,14 +304,14 @@
     // Must run on the renderer's dispatcher. Nothing here awaits the browser, so a slow client
     // cannot stall MonitorPlayback.
     private void PushToCanvas() {
-        if(module == null || !attached || canvas == null || Player == null) return;
+        if(module == null || !attached || canvas == null || Deck == null) return;
 
         ElementReference target = canvas.CanvasReference;
 
         try {
-            double[] peaks = Player.Peaks;
+            double[] peaks = Deck.Peaks;
             if(!ReferenceEquals(peaks, sentPeaks)) {
-                double max = Player.MaxPeak;
+                double max = Deck.MaxPeak;
                 double[] normalised = new double[peaks.Length];
                 for(int i = 0; i < peaks.Length; i++) {
                     normalised[i] = max > 0 ? Math.Round(peaks[i] / max, 4) : 0;
@@ -319,7 +320,7 @@
                 _ = Send("setPeaks", target, normalised);
             }
 
-            double tempoFactor = BpmAwareScale ? Player.ReScaleTempoFader() + 1.0 : 1.0;
+            double tempoFactor = BpmAwareScale ? Deck.ReScaleTempoFader() + 1.0 : 1.0;
             int signature = SceneSignature(tempoFactor);
             if(signature != sceneSignature) {
                 object scene = BuildScene(tempoFactor);
@@ -367,8 +368,8 @@
     // Beat lines run the full height of the canvas. Grid mode brightens them instead of changing
     // their geometry - same lines, they just look grabbable.
     private object BuildScene(double tempoFactor) {
-        DFile? file = Player.File;
-        BeatGrid g = Player.Grid;
+        DFile? file = Deck.File;
+        BeatGrid g = Deck.Grid;
 
         bool barLines = ShowBarLines || ShowGridDetail || GridEditing;
         bool gridDetail = ShowGridDetail || GridEditing;
@@ -409,15 +410,15 @@
             drag = new { s = draggedBeat, label = $"{bpm:0.00}", t = new[] { tint.R, tint.G, tint.B } };
         }
 
-        Loop loop = Player.Loop;
+        Loop loop = Deck.Loop;
 
         return new {
             ratio = canvasRatio,
             color = CssColor,
             loopColor = CssColor + "55",
-            barWidth = (double)Player.WaveformBarWidth,
-            headPerSecond = Player.WaveformBarWidth / Files.TimeSlice,
-            secondsToPosX = Player.SecondsToPosX,
+            barWidth = (double)Deck.WaveformBarWidth,
+            headPerSecond = Deck.WaveformBarWidth / DFile.TimeSlice,
+            secondsToPosX = Deck.SecondsToPosX,
             tempoFactor,
             gridDetail = file != null && gridDetail,
             gridEditing = file != null && GridEditing,
@@ -431,7 +432,24 @@
         };
     }
 
+    protected override void OnInitialized() => Connection.Lost += LetGo;
+
+    // The button coming up is what normally ends a scratch or a drag of the overview, and a page
+    // that closes or loses its connection halfway never says so.
+    private void LetGo() {
+        if(!IsMouseDown) return;
+        IsMouseDown = false;
+        if(Mode == Modes.Full) Deck?.ReleaseOverview();
+        if(scratching) {
+            scratching = false;
+            Deck?.EndScratch(this);
+        }
+    }
+
     public async ValueTask DisposeAsync() {
+        Connection.Lost -= LetGo;
+        LetGo();
+
         if(module == null) return;
         try {
             if(attached && canvas != null) await module.InvokeVoidAsync("detach", canvas.CanvasReference);
@@ -482,6 +500,7 @@
         // letting go returns it. The overview waveform stays a plain "go here" seek.
         if(isDown != IsMouseDown) {
             IsMouseDown = isDown;
+            if(Mode == Modes.Full && !isDown) Deck.ReleaseOverview();
 
             if(Mode == Modes.AudioSynced) {
                 if(isDown) {
@@ -496,13 +515,12 @@
                     if(GridEditing) {
                         if(!onZoomButtons) BeginAnchorDrag();
                     } else if(!onZoomButtons) {
-                        scratching = true;
-                        Player.BeginScratch();
+                        scratching = Deck.BeginScratch(this);
                     }
                 } else {
                     if(scratching) {
                         scratching = false;
-                        Player.EndScratch();
+                        Deck.EndScratch(this);
                     }
                     if(draggingAnchor >= 0) await EndAnchorDrag();
                 }
@@ -514,11 +532,12 @@
         switch(Mode) {
             case Modes.AudioSynced:
                 // Dragging right pulls the record backwards, hence the negated delta.
-                if(scratching) Player.ScratchBy(-mouseState.DeltaX);
+                if(scratching) Deck.ScratchBy(this, -mouseState.DeltaX);
                 else if(draggingAnchor >= 0) await DragAnchor();
                 break;
             case Modes.Full:
-                PlaybackHead = (long)((mouseState.X - canvasBounds!.X) * Player.WaveformWidth / canvasWidth);
+                PlaybackHead = (long)((mouseState.X - canvasBounds!.X) * Deck.WaveformWidth / canvasWidth);
+                Deck.DragOverview(PlaybackHead);
                 break;
         }
     }
@@ -529,15 +548,15 @@
     private double NearestGrabbableBeat(double px) {
         const double ReachPx = 7;
 
-        double tempoFactor = BpmAwareScale ? Player.ReScaleTempoFader() + 1.0 : 1.0;
+        double tempoFactor = BpmAwareScale ? Deck.ReScaleTempoFader() + 1.0 : 1.0;
         double cw2 = canvasWidth / (canvasRatio * 2);
         double scaledHead = head / tempoFactor;
 
         double bestDistance = ReachPx;
         double found = double.NaN;
 
-        foreach(var beat in Player.Grid.Beats) {
-            double x = beat.Seconds * Player.SecondsToPosX / tempoFactor + cw2 - scaledHead;
+        foreach(var beat in Deck.Grid.Beats) {
+            double x = beat.Seconds * Deck.SecondsToPosX / tempoFactor + cw2 - scaledHead;
             double distance = Math.Abs(px - x);
             if(distance < bestDistance) {
                 bestDistance = distance;
@@ -550,11 +569,11 @@
 
     // Seconds under the pointer, on the synced waveform. The centre of the canvas is the playhead.
     private double PointerSeconds() {
-        double tempoFactor = BpmAwareScale ? Player.ReScaleTempoFader() + 1.0 : 1.0;
+        double tempoFactor = BpmAwareScale ? Deck.ReScaleTempoFader() + 1.0 : 1.0;
         double cw2 = canvasWidth / (canvasRatio * 2);
         double px = mouseState.X - (canvasBounds?.X ?? 0);
         double scaledHead = head / tempoFactor;
-        return (px - cw2 + scaledHead) * tempoFactor / Player.SecondsToPosX;
+        return (px - cw2 + scaledHead) * tempoFactor / Deck.SecondsToPosX;
     }
 
     // ANY beat line is a handle, grabbable anywhere down the canvas - not a separate widget parked
@@ -564,32 +583,32 @@
     // the downbeat the analyser found. That keeps "turn Grid on and drag a beat" working as the
     // first thing anyone tries, rather than doing nothing until an anchor is added by hand.
     private void BeginAnchorDrag() {
-        if(Player.File == null) return;
+        if(Deck.File == null) return;
 
-        var anchors = Player.File.BeatGridMarkers;
+        var anchors = Deck.File.BeatGridMarkers;
         if(anchors.Count == 0) {
-            if(Player.File.DownbeatAt < 0 || !(Player.File.BPM > 0)) return;
-            BeatGrid.Insert(anchors, Player.File.DownbeatAt, Player.File.BPM, true, isReference: true);
+            if(Deck.File.DownbeatAt < 0 || !(Deck.File.BPM > 0)) return;
+            BeatGrid.Insert(anchors, Deck.File.DownbeatAt, Deck.File.BPM, true, isReference: true);
         }
 
         double grabbed = NearestGrabbableBeat(mouseState.X - (canvasBounds?.X ?? 0));
         if(double.IsNaN(grabbed)) return;
 
-        activeDrag = Player.Grid.BeginBeatDrag(anchors, grabbed);
+        activeDrag = Deck.Grid.BeginBeatDrag(anchors, grabbed);
         if(!activeDrag.IsValid) return;
 
         draggingAnchor = activeDrag.Index;
         draggedBeat = grabbed;
-        ghostBeats = [.. Player.Grid.Beats.Select(b => b.Seconds)];
+        ghostBeats = [.. Deck.Grid.Beats.Select(b => b.Seconds)];
     }
 
     private async Task DragAnchor() {
-        var anchors = Player.File?.BeatGridMarkers;
+        var anchors = Deck.File?.BeatGridMarkers;
         if(anchors == null || draggingAnchor < 0) return;
 
         draggedBeat = PointerSeconds();
         BeatGrid.ApplyBeatDrag(anchors, activeDrag, draggedBeat);
-        await Player.RefreshBeatGrid();
+        Deck.RefreshBeatGrid();
     }
 
     private async Task EndAnchorDrag() {
@@ -604,9 +623,9 @@
         // quietly accumulate anchors the user never asked for and cannot see. Only this drag's own
         // anchor is considered - a pin the user placed deliberately looks identical to a redundant
         // anchor, so a general sweep would delete every pin the moment anything was dragged.
-        if(Player.File != null) BeatGrid.PruneDrag(Player.File.BeatGridMarkers, finished);
+        if(Deck.File != null) BeatGrid.PruneDrag(Deck.File.BeatGridMarkers, finished);
 
-        await Player.RefreshBeatGrid();
+        Deck.RefreshBeatGrid();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender) {
@@ -659,8 +678,8 @@
         if(Mode == Modes.AudioSynced) {
             return "";
         } else {
-            if(Player.WaveformWidth == 0) return "display: none;";
-            return $"left: {(double)PlaybackHead / Player.WaveformWidth * canvasWidth}px;";
+            if(Deck.WaveformWidth == 0) return "display: none;";
+            return $"left: {(double)PlaybackHead / Deck.WaveformWidth * canvasWidth}px;";
         }
     }
 
@@ -680,7 +699,7 @@
 
     private async Task RenderWaveformFull() {
         fullSignature = FullSignature();
-        if(Player.Peaks.Length == 0) return;
+        if(Deck.Peaks.Length == 0) return;
 
         double cw = canvasWidth / canvasRatio;
         double ch = canvasHeight / canvasRatio;
@@ -697,20 +716,20 @@
 
         await ctx.SetFillStyleAsync(CssColor);
 
-        double step = cw / Player.Peaks.Length;
+        double step = cw / Deck.Peaks.Length;
         double barWidth = step < 1 ? 1 : step - 1;
-        BeatGrid grid = Player.Grid;
+        BeatGrid grid = Deck.Grid;
         bool straighten = Warped && grid.IsWarped;
 
         // Seconds to an x in this strip. Cue points had this inline; measure lines need exactly
         // the same answer, and a straightened view that moved one but not the other would put the
         // grid and the audio in different places.
-        double fullDuration = Player.File?.Duration ?? 0;
+        double fullDuration = Deck.File?.Duration ?? 0;
         double fullSpan = straighten && fullDuration > 0 ? grid.ToGridTime(fullDuration) - grid.ToGridTime(0) : 0;
 
         double ToFullX(double seconds) => straighten && fullSpan > 0
             ? (grid.ToGridTime(seconds) - grid.ToGridTime(0)) / fullSpan * cw
-            : seconds * Player.SecondsToPosX * step / Player.WaveformBarWidth;
+            : seconds * Deck.SecondsToPosX * step / Deck.WaveformBarWidth;
 
         if(straighten) {
             // Draw the track in GRID time: each peak is placed where it WOULD be if the track had
@@ -722,16 +741,16 @@
             //
             // Sampling x from the grid rather than iterating peaks, because the map is not linear:
             // one output pixel no longer corresponds to one peak.
-            double duration = Player.File?.Duration ?? 0;
+            double duration = Deck.File?.Duration ?? 0;
             if(duration > 0) {
                 double gridSpan = grid.ToGridTime(duration) - grid.ToGridTime(0);
                 if(gridSpan > 0) {
                     for(int x = 0; x < cw; x++) {
                         double gridSeconds = grid.ToGridTime(0) + x / cw * gridSpan;
-                        int i = (int)(grid.FromGridTime(gridSeconds) / duration * Player.Peaks.Length);
-                        if(i < 0 || i >= Player.Peaks.Length) continue;
+                        int i = (int)(grid.FromGridTime(gridSeconds) / duration * Deck.Peaks.Length);
+                        if(i < 0 || i >= Deck.Peaks.Length) continue;
 
-                        double y = ch2 - Player.Peaks[i] / Player.MaxPeak * ch2;
+                        double y = ch2 - Deck.Peaks[i] / Deck.MaxPeak * ch2;
                         await ctx.FillRectAsync(x, y, 1, ch - y * 2);
                     }
                 }
@@ -744,7 +763,7 @@
                 if(i == lastI) continue;
                 lastI = i;
 
-                double y = ch2 - Player.Peaks[i] / Player.MaxPeak * ch2;
+                double y = ch2 - Deck.Peaks[i] / Deck.MaxPeak * ch2;
                 await ctx.FillRectAsync(x, y, barWidth, ch - y * 2);
             }
         }
@@ -795,8 +814,8 @@
         // be pushed or held back to keep that stretch on the grid. Amber above the centre line
         // means the track runs slow there and must be sped up; blue below means the opposite. It
         // answers "where does this track wander, and by how much" before you touch anything.
-        if((ShowGridDetail || GridEditing) && grid.IsWarped && Player.File != null && Player.File.Duration > 0) {
-            double duration = Player.File.Duration;
+        if((ShowGridDetail || GridEditing) && grid.IsWarped && Deck.File != null && Deck.File.Duration > 0) {
+            double duration = Deck.File.Duration;
             double ribbonTop = ch - 7;
             double mid = ribbonTop + 3;
 
@@ -820,12 +839,12 @@
         }
 
         // Render Cue Points
-        if(Player.File?.CuePoints.Count > 0) {
+        if(Deck.File?.CuePoints.Count > 0) {
             // A fresh path, or the stroke below also repaints every measure line still sitting in
             // the bar-line path above - in cue orange, so one cue looked like a dozen.
             await ctx.BeginPathAsync();
             await ctx.SetStrokeStyleAsync("#f92");
-            foreach(CuePoint cp in Player.File.CuePoints) {
+            foreach(CuePoint cp in Deck.File.CuePoints) {
                 // In the straightened view a cue has to move with the audio it marks, or it points
                 // at the wrong moment. ToFullX handles that for everything placed by time here.
                 double x = ToFullX(cp.Position);
@@ -842,13 +861,13 @@
     }
 
     private void Zoom(int factor) {
-        Player.WaveformBarWidth += factor;
-        if(Player.WaveformBarWidth < 2) Player.WaveformBarWidth = 2;
-        if(Player.WaveformBarWidth > 10) Player.WaveformBarWidth = 10;
-        Player.SetParameters();
+        Deck.WaveformBarWidth += factor;
+        if(Deck.WaveformBarWidth < 2) Deck.WaveformBarWidth = 2;
+        if(Deck.WaveformBarWidth > 10) Deck.WaveformBarWidth = 10;
+        Deck.SetParameters();
 
-        if(!Player.MinimalMode) {
-            Program.Settings.Playback.WaveformZoom = Player.WaveformBarWidth;
+        if(!Deck.MinimalMode) {
+            Program.Settings.Playback.WaveformZoom = Deck.WaveformBarWidth;
         }
     }
 }

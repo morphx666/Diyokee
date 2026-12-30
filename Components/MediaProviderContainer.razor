@@ -7,6 +7,7 @@
     <Folders
         Provider="@Provider"
         RelativePath=""
+        Selected="selected"
         SelectedFolderChanged="OnSelectedFolderChanged"
         @ref="FoldersUI"/>
 </div>
@@ -19,6 +20,7 @@
     public EventCallback<string> SelectedFolderChanged { get; set; }
 
     public Folders? FoldersUI;
+    private readonly Folders.Selection selected = new();
 
     private void OnSelectedFolderChanged(string folder) {
         SelectedFolderChanged.InvokeAsync(folder);

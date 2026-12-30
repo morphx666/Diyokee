@@ -4,13 +4,13 @@
 
 @* A deck's effects, shown above the deck in the main console's FX row. Collapsed it is a strip of
    four switches, so an effect can still be thrown in without opening anything; expanded it has the
-   knobs too. The audio side is Player.Effects (Classes/Fx/DeckEffects.cs); the knob positions are
+   knobs too. The audio side is Deck.Effects (Classes/Fx/DeckEffects.cs); the knob positions are
    kept in the deck's settings, PlayerSettings.Fx. *@
 
-@if(Player == null) {
+@if(Deck == null) {
     <div class="fx-panel"></div>
 } else if(!Expanded) {
-    <div class="fx-panel collapsed" style="--deck-color: @Player.Settings.Color">
+    <div class="fx-panel collapsed" style="--deck-color: @Deck.Settings.Color">
         <div class="fx-strip">
             @foreach(var (unit, label) in units) {
                 <div class="fx-switch @(Fx.IsOn(unit) ? "on" : "")" @onclick="() => Toggle(unit)">@label</div>
@@ -18,7 +18,7 @@
         </div>
     </div>
 } else {
-    <div class="fx-panel expanded" style="--deck-color: @Player.Settings.Color">
+    <div class="fx-panel expanded" style="--deck-color: @Deck.Settings.Color">
         <div class="fx-unit">
             @Head(FxUnits.Reverb, "Reverb")
             <div class="fx-body">
@@ -80,11 +80,11 @@
 }
 
 @code {
-    [Parameter] public Player? Player { get; set; }
+    [Parameter] public Deck? Deck { get; set; }
     [Parameter] public bool Expanded { get; set; }
 
-    private DeckEffects Fx => Player!.Effects;
-    private FxSettings S => Player!.Settings.Fx;
+    private DeckEffects Fx => Deck!.Effects;
+    private FxSettings S => Deck!.Settings.Fx;
 
     private static readonly (FxUnits Unit, string Label)[] units = [
         (FxUnits.Reverb, "Reverb"),
@@ -119,9 +119,9 @@
     private RenderFragment Stepper(string name, FxSteppers stepper, string title) => __builder => {
         <div class="fx-stepper" title="@title">
             <div class="fx-step-value">
-                <button @onclick="() => Player?.StepFx(stepper, -1)"><i class="fa-solid fa-caret-left"></i></button>
-                <span>@BeatLabel(Player!.GetFxStepper(stepper))</span>
-                <button @onclick="() => Player?.StepFx(stepper, +1)"><i class="fa-solid fa-caret-right"></i></button>
+                <button @onclick="() => Deck?.StepFx(stepper, -1)"><i class="fa-solid fa-caret-left"></i></button>
+                <span>@BeatLabel(Deck!.GetFxStepper(stepper))</span>
+                <button @onclick="() => Deck?.StepFx(stepper, +1)"><i class="fa-solid fa-caret-right"></i></button>
             </div>
             <div class="fx-name">@name</div>
         </div>
@@ -137,11 +137,11 @@
     };
 
     private void Toggle(FxUnits unit) {
-        Player?.ToggleFx(unit);
+        Deck?.ToggleFx(unit);
     }
 
     private void Knob(FxKnobs knob, double value) {
-        Player?.SetFxKnob(knob, value);
+        Deck?.SetFxKnob(knob, value);
     }
 
     private void ToggleCell(int col, int row) {
@@ -151,8 +151,7 @@
     }
 
     private void SetPattern(int[] pattern) {
-        S.ChopperPattern = pattern;
-        Fx.Chopper.Pattern = pattern;
+        Deck?.SetChopperPattern(pattern);
     }
 
     private void ApplyPreset(ChangeEventArgs e) {
@@ -173,18 +172,19 @@
 
     // ---------------------------------------------------------------- refresh
 
-    // Switches and knobs moved from a MIDI controller arrive through the Player, not through this
+    // What a MIDI controller or another page does arrives through the deck, not through this
     // panel. A knob's Value parameter is re-read on every render, so re-rendering is all it takes.
-    private Player? subscribed;
+    private Deck? subscribed;
 
     protected override void OnParametersSet() {
-        if(subscribed == Player) return;
+        if(subscribed == Deck) return;
         if(subscribed != null) subscribed.FxChanged -= OnFxChanged;
-        subscribed = Player;
+        subscribed = Deck;
         if(subscribed != null) subscribed.FxChanged += OnFxChanged;
     }
 
-    private void OnFxChanged() => _ = InvokeAsync(StateHasChanged);
+    private Paced render = null!;
+    private void OnFxChanged() => render.Ask();
 
     // The chopper's running step is lit in the grid. It moves on the audio thread, so it is polled:
     // a re-render only when it has actually moved, which at 120 BPM is twice a second.
@@ -192,6 +192,7 @@
     private int shownStep = -1;
 
     protected override void OnInitialized() {
+        render = new(InvokeAsync, StateHasChanged);
         _ = WatchChopper();
     }
 
@@ -199,8 +200,8 @@
         using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(40));
         try {
             while(await timer.WaitForNextTickAsync(stop.Token)) {
-                if(Player == null || !Expanded) continue;
-                int step = Player.Effects.Chopper.CurrentStep;
+                if(Deck == null || !Expanded) continue;
+                int step = Deck.Effects.Chopper.CurrentStep;
                 if(step == shownStep) continue;
                 shownStep = step;
                 await InvokeAsync(StateHasChanged);

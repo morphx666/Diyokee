@@ -423,7 +423,7 @@ internal static class EngineTest {
         Check("Resume() lifts the halt", Math.Abs(engine.Velocity - 1.0) < 0.01, $"v={engine.Velocity:F4}");
 
         // Pressing play while the brake is still running has to CANCEL it. The brake finishes on
-        // the audio thread and the Player only notices up to 30ms later, so a completion left
+        // the audio thread and the Deck only notices up to 30ms later, so a completion left
         // armed here would pause the deck again just after it started - it crept forward and
         // stopped, apparently by itself.
         engine.RequestSeek(12.0);
@@ -741,7 +741,7 @@ internal static class EngineTest {
         Check("no seek or decode happened inside the STREAMPROC, across every check above",
               audioThreadOps == 0, $"{audioThreadOps} operation(s)");
 
-        // A short read makes a mixer source report BASS_ACTIVE_STALLED, which Player reads as the
+        // A short read makes a mixer source report BASS_ACTIVE_STALLED, which Deck reads as the
         // end of the track: it stops the deck, rebuilds the chain and jumps to the end of the
         // file. The STREAMPROC pads with silence rather than ever returning short, so this counter
         // is the only thing left that can show the producer failing to keep up.

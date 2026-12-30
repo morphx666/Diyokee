@@ -147,11 +147,11 @@ namespace Diyokee {
         }
 
         [JsonProperty("webhost-url")] public string WebHostUrl { get; set; } = "http://localhost:5001";
-        [JsonProperty("cert-file")] public string CertFile { get; set; } = "";
-        [JsonProperty("cert-password")] public string CertPassword { get; set; } = "";
         [JsonProperty("bassnet-reg-email")] public string BassNetRegEmail { get; set; } = "";
         [JsonProperty("bassnet-reg-key")] public string BassNetRegKey { get; set; } = "";
         [JsonProperty("media-providers")] public List<MediaProvider> MediaProviders { get; set; } = [];
+        // Where tracks dragged in from a computer are kept. Empty for ImportedTracks.DefaultFolder.
+        [JsonProperty("import-folder")] public string ImportFolder { get; set; } = "";
         [JsonProperty("encoder")] public EncoderOptions Encoder { get; set; } = new();
         [JsonProperty("ui")]
         public Dictionary<string, string> UIElements { get; set; } = new() {
@@ -194,6 +194,12 @@ namespace Diyokee {
                 lastSaved = json;
             } else {
                 settings = new();
+            }
+
+            // From when the console could be served over https, to be reached from outside. It no longer
+            // can, and the public name such an address was for would not lead back here.
+            if(Uri.TryCreate(settings.WebHostUrl, UriKind.Absolute, out Uri? url) && url.Scheme == Uri.UriSchemeHttps) {
+                settings.WebHostUrl = $"http://localhost:{url.Port}";
             }
 
             if(settings.MediaProviders.Count == 0) {

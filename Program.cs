@@ -2,6 +2,7 @@ using Diyokee;
 using Diyokee.Components;
 using Diyokee.Data;
 using Diyokee.MediaProviders;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.EntityFrameworkCore;
 using System.Diagnostics;
 using Un4seen.Bass;
@@ -19,6 +20,12 @@ internal class Program {
     public static Diyokee.Settings Settings = new();
     public static List<MidiControllerProfile> MidiControllersProfiles = [];
     public static MidiTools MidiTools = new();
+
+    // The decks. Made once BASS is up, and there for as long as the application runs.
+    public static Mixer Mixer = null!;
+    public static readonly ConsoleSessions Consoles = new();
+
+    public static TrackLibrary Library = null!;
 
     private static async Task Main(string[] args) {
         string workingDirectory = AppDomain.CurrentDomain.RelativeSearchPath ?? AppDomain.CurrentDomain.BaseDirectory;
@@ -39,11 +46,7 @@ internal class Program {
             int kestrelPort = 5001;
             string[] tokens = Settings.WebHostUrl.Split(":");
             if(tokens.Length > 2 && int.TryParse(tokens[2], out int port)) kestrelPort = port;
-            serverOptions.ListenAnyIP(kestrelPort, listenOptions => {
-                if(File.Exists(Settings.CertFile)) {
-                    listenOptions.UseHttps(Settings.CertFile, Settings.CertPassword);
-                }
-            });
+            serverOptions.ListenAnyIP(kestrelPort);
         });
 
         if(Settings.WebHostUrl != "") {
@@ -54,6 +57,8 @@ internal class Program {
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddServerSideBlazor();
         builder.Services.AddScoped<UiBusyState>();
+        builder.Services.AddScoped<ConsoleConnection>();
+        builder.Services.AddScoped<CircuitHandler>(services => services.GetRequiredService<ConsoleConnection>());
 
 #if DEBUG
         builder.Services.AddSassCompiler();
@@ -71,6 +76,13 @@ internal class Program {
         StreamServer.Assets = app.Environment.WebRootFileProvider;
         ReconcileAudioDevices();
 
+        Mixer = new Mixer();
+        Library = new TrackLibrary(app.Services.GetRequiredService<IDbContextFactory<CacheDbContext>>());
+        Library.Edited += file => _ = Mixer.Refresh(file);
+        Library.CuesEdited += Mixer.RefreshCues;
+        MidiTools.OnMidiEvent += Mixer.HandleMidiEvent;
+        MidiTools.Start();
+
         app.Logger.LogInformation("Validating Cache Database...");
         using(IServiceScope? scope = app.Services.CreateScope()) {
             using(CacheDbContext? context = scope.ServiceProvider.GetService<CacheDbContext>()) {
@@ -85,12 +97,12 @@ internal class Program {
 
         if(!app.Environment.IsDevelopment()) {
             app.UseExceptionHandler("/Error", createScopeForErrors: true);
-            app.UseHsts();
         }
-        if(File.Exists(Settings.CertFile)) app.UseHttpsRedirection();
 
+        app.Use(Consoles.Guard);
         app.UseAntiforgery();
         app.MapStaticAssets();
+        app.MapPost(ImportedTracks.Route, ImportedTracks.Handle);
 
         app.MapRazorComponents<App>()
             .AddInteractiveServerRenderMode();
@@ -196,10 +208,10 @@ internal class Program {
 
     // Brings the running set of mixer streams in line with Settings.Audio without disturbing the
     // ones already playing, so adding or removing an output no longer needs a restart. Called once
-    // at startup and again from Player.ApplyAudioDeviceChanges whenever the audio matrix is edited.
+    // at startup and again from Deck.ApplyAudioDeviceChanges whenever the audio matrix is edited.
     //
     // BassMixHandles is kept ordered as MainOutputDevice ++ MonitorDevice: DeviceIndex is what
-    // Player.GetSpeakersMatrix uses to look the device back up in Settings.Audio, and each Player's
+    // Deck.GetSpeakersMatrix uses to look the device back up in Settings.Audio, and each Deck's
     // splitter list is positionally parallel to this one. Both break if the ordering drifts.
     public static void ReconcileAudioDevices() {
         var devices = Settings.Audio.MainOutputDevice.Concat(Settings.Audio.MonitorDevice).ToList();

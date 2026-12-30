@@ -5,7 +5,13 @@
 <div class="error" hidden="@directoryExists">Directory not found</div>
 
 @foreach(MediaFolder folder in folders) {
-    <div class="folder @(folder.RelativePath == selectedFolder ? "selected" : "")">
+    @* data-import: files from a computer can be dropped here - see Files.razor.js. A Dropbox
+       folder says that it takes none. *@
+    <div class="folder @(folder.RelativePath == selectedFolder ? "selected" : "")"
+         data-import="@folder.RelativePath"
+         data-import-provider="@Provider?.Id"
+         data-import-name="@(folder.RelativePath == "" ? Provider?.Name : folder.Name)"
+         data-drop="@(Provider is MediaProviderLocal ? "open" : "denied")">
         <div class="name" style="padding-left: calc(0.3rem + @(deep)rem)">
             @if(folder.IsBusy) {
                 <div class="loading">
@@ -46,6 +52,7 @@
                 RelativePath="@folder.RelativePath"
                 Parent="@this"
                 ParentMediaFolder="@folder"
+                Selected="@Selected"
                 SelectedFolderChanged="(folder) => SelectedFolderChanged.InvokeAsync(folder)"
                 @ref="subFolderUI" />
         }
@@ -53,7 +60,17 @@
 }
 
 @code {
-    private static string selectedFolder = "";
+    // One for the whole tree, so that opening a folder in one page does not move the highlight in another.
+    public sealed class Selection { public string Folder = ""; }
+
+    [Parameter]
+    public Selection Selected { get; set; } = null!;
+
+    private string selectedFolder {
+        get => Selected.Folder;
+        set => Selected.Folder = value;
+    }
+
     private List<MediaFolder> folders = [];
     private string previousRelativePath = "-";
     private int deep = 0;
