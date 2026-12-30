@@ -4,6 +4,7 @@ using System.Net.NetworkInformation;
 using System.Net.WebSockets;
 using Diyokee;
 using Diyokee.Data;
+using Diyokee.MediaProviders;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -28,7 +29,7 @@ using PlayerSettings = Diyokee.Settings.PlayerSettings;
 // It plays into BASS's "no sound" device, which consumes audio in real time and makes none, so it
 // is silent and takes about as long as the playing it checks. The groups that do not depend on each
 // other therefore run at the same time, each part in a process of its own; to run one alone, name it:
-// first, second, mixer, sharing.
+// first, second, mixer, sharing, midi.
 //
 // Positions are checked against the clock with a tolerance, because that is what a deck is played
 // by; the frame-exact checks on the engine itself are in tools/enginetest.
@@ -81,7 +82,7 @@ internal static class DeckTest {
         return deck;
     }
 
-    static readonly string[] Parts = ["first", "second", "mixer", "sharing"];
+    static readonly string[] Parts = ["first", "second", "mixer", "sharing", "midi"];
     static string part = "";
 
     static int Main(string[] args) {
@@ -114,6 +115,7 @@ internal static class DeckTest {
         if(part == "first") FirstDeckChecks(track, other);
         if(part == "second") SecondDeckChecks(track, other, brief);
         if(part == "mixer") MixerChecks(track, other);
+        if(part == "midi") MidiProfileChecks(track, other);
         if(part == "sharing") {
             SessionChecks();
             SharingChecks();
@@ -407,10 +409,25 @@ internal static class DeckTest {
             missing.Filename = Path.Combine(AppContext.BaseDirectory, "not-there.wav");
             deck.Load(missing);
             Check("a file that is not there is Failed", deck.State == DeckStates.Failed);
+            Check("and says so", deck.FailureReason.Contains("not there"), deck.FailureReason);
             deck.Play(false);
             Check("and does not play", deck.State == DeckStates.Failed);
             deck.Load(track);
             Check("the next one loads all the same", deck.State == DeckStates.Stopped);
+            Check("and nothing is said any more", deck.FailureReason == "", deck.FailureReason);
+
+            DFile junk = (DFile)track.Clone();
+            junk.Filename = Path.Combine(AppContext.BaseDirectory, "junk.mp3");
+            File.WriteAllText(junk.Filename, "this is not music");
+            deck.Load(junk);
+            Check("a file that is not music is Failed, for another reason", deck.State == DeckStates.Failed && deck.FailureReason.Contains("cannot play"), deck.FailureReason);
+
+            deck.Load(track);
+            DFile remote = (DFile)track.Clone();
+            remote.Filename = "dropbox://nobody/track.mp3";
+            deck.Load(remote);
+            Check("nor does a Dropbox account that is not connected pass for a loaded track", deck.State == DeckStates.Failed && deck.FailureReason.Contains("Dropbox"), deck.FailureReason);
+            deck.Load(track);
 
             int heard = 0;
             deck.Ticked += () => throw new InvalidOperationException("a page that has gone");
@@ -423,6 +440,25 @@ internal static class DeckTest {
             Check("a track that runs out is Stopped", Until(() => deck.State == DeckStates.Stopped, 5000));
             Thread.Sleep(100);
             Near("at its end", deck.PositionSeconds, 3, 0.1);
+        }
+
+        // Running out opens the track again, which over dropbox:// can fail. This name has no path, which
+        // Dropbox's own library throws at without going near the network.
+        DropboxConnection.GetOrCreate("decktest", "no token");
+        using(Deck deck = NewDeck()) {
+            DFile leaving = (DFile)brief.Clone();
+            deck.Load(leaving);
+            leaving.Filename = "dropbox://decktest";
+            deck.Play(false);
+            Check("a track that runs out and cannot be opened again is Failed", Until(() => deck.State == DeckStates.Failed, 6000) && deck.FailureReason.Contains("Dropbox"), $"{deck.State} {deck.FailureReason}");
+
+            int ticks = 0;
+            deck.Ticked += () => ticks++;
+            deck.Load(brief);
+            Thread.Sleep(300);
+            Check("the deck goes on being watched", ticks > 3, $"{ticks} ticks");
+            deck.Play(false);
+            Check("and the next track plays to its end", deck.IsPlaying && Until(() => deck.State == DeckStates.Stopped, 6000), $"{deck.State}");
         }
 
         // Running out rebuilds the chain, which must come back sounding the way it was set.
@@ -954,6 +990,154 @@ internal static class DeckTest {
             App.Settings.ImportFolder = "";
             Directory.Delete(folder, true);
         }
+    }
+
+    // The profiles in controllers/, with the bytes a controller sends taken through BASS, the
+    // dispatcher and the mixer. A learn that caught the wrong control looks fine in the settings, so
+    // every profile is also searched for one control doing two unrelated things.
+    static void MidiProfileChecks(DFile track, DFile other) {
+        Console.WriteLine("[midi] The controller profiles");
+
+        // What each CC becomes: BASS gives some an event type of their own.
+        HashSet<(BASSMIDIEvent, int)> arrives = [];
+        for(int cc = 0; cc < 128; cc++) {
+            foreach(BASS_MIDI_EVENT e in Convert(0xB0, cc, 64)) {
+                arrives.Add((e.eventtype, e.eventtype == BASSMIDIEvent.MIDI_EVENT_CONTROL ? e.param & 0xFF : -1));
+            }
+        }
+
+        string folder = Path.Combine(AppContext.BaseDirectory, "controllers");
+        Dictionary<string, MidiControllerProfile> profiles = [];
+        foreach(string path in Directory.GetFiles(folder, "*.json").Order()) {
+            MidiControllerProfile profile = JsonConvert.DeserializeObject<MidiControllerProfile>(File.ReadAllText(path))!;
+            string name = Path.GetFileNameWithoutExtension(path);
+            profiles[name] = profile;
+
+            List<string> wrong = [];
+            if(profile.Name != name) wrong.Add($"is called {profile.Name}");       // Save would write a second file
+
+            List<(string Section, string Name, MidiControllerProfile.MidiMapping Map)> all = [
+                .. MappingsOf(profile.General, "general"),
+                .. profile.Players.SelectMany(p => MappingsOf(p, $"player{p.Index}")),
+            ];
+            foreach(var (section, action, map) in all) {
+                if(map.EventType is BASSMIDIEvent.MIDI_EVENT_NOTE or BASSMIDIEvent.MIDI_EVENT_PITCH) continue;
+                int selector = map.EventType == BASSMIDIEvent.MIDI_EVENT_CONTROL ? map.Controller : -1;
+                if(!arrives.Contains((map.EventType, selector))) wrong.Add($"{section} {action} can never arrive");
+            }
+            for(int i = 0; i < all.Count; i++) {
+                for(int j = i + 1; j < all.Count; j++) {
+                    if(all[i].Map.SameControlAs(all[j].Map) && !MayShare(all[i], all[j])) {
+                        wrong.Add($"{all[i].Section} {all[i].Name} and {all[j].Section} {all[j].Name} are one control");
+                    }
+                }
+            }
+            Check(name, wrong.Count == 0, string.Join("; ", wrong));
+        }
+
+        Mixer mixer = new();
+        Deck a = mixer.DeckA, b = mixer.DeckB;
+        mixer.Load(a, track).Wait();
+        mixer.Load(b, other).Wait();
+        Until(() => a.HasBeats && b.HasBeats);
+        Thread.Sleep(80);
+        FakePage page = new();
+        mixer.Attach(page);
+
+        MidiTools tools = new();
+        tools.OnMidiEvent += mixer.HandleMidiEvent;
+        void Use(string name) => tools.BuildDispatchTable(profiles[name]);
+        void Send(int status, int data1, int data2) {
+            foreach(BASS_MIDI_EVENT e in Convert(status, data1, data2)) tools.DispatchEvent(e, 0);
+        }
+
+        Use("Traktor Kontrol S2 MK3");
+        Send(0xB7, 1, 0);
+        double left = mixer.Crossfader;
+        Send(0xB7, 1, 127);
+        Check("S2 MK3: the crossfader goes from end to end", left == 1 && mixer.Crossfader == 0, $"{left} to {mixer.Crossfader}");
+        Send(0xB5, 1, 127); Send(0xB6, 1, 0);
+        Check("S2 MK3: each volume fader has its deck", a.TrackVolume == 1 && b.TrackVolume == 0);
+        Send(0xB1, 42, 0);
+        double top = a.TempoFader;
+        Send(0xB1, 42, 127);
+        Check("S2 MK3: the tempo fader is reversed", top == 0 && a.TempoFader == 1, $"{top}, {a.TempoFader}");
+        Send(0xB1, 42, 64);
+
+        page.Browsed = 0;
+        Send(0xB1, 25, 65); Send(0xB1, 25, 67);
+        int down = page.Browsed;
+        Send(0xB1, 25, 62);
+        Check("S2 MK3: the browser moves as many rows as clicks", down == 4 && page.Browsed == 2, $"{down}, {page.Browsed}");
+
+        double size = a.LoopSize;
+        Send(0xB1, 29, 65);
+        double longer = a.LoopSize;
+        Send(0xB1, 29, 63);
+        Check("S2 MK3: the loop encoder steps both ways", longer == size * 2 && a.LoopSize == size, $"{size}, {longer}, {a.LoopSize}");
+
+        // One message for both uses of the platter, so the touch sensor decides.
+        a.SeekSeconds(5);
+        Send(0x91, 1, 127); Send(0x91, 1, 0);
+        Check("S2 MK3: play plays", Until(() => a.IsPlaying));
+        double tempo = a.TempoFader;
+        bool bent = false, scratched = false;
+        for(int i = 0; i < 40; i++) {
+            Send(0xB1, 30, 68);
+            Thread.Sleep(10);
+            bent |= a.TempoFader != tempo;
+            scratched |= a.IsScratching;
+        }
+        Check("S2 MK3: the platter bends when it is not touched", bent && !scratched);
+        Check("and the tempo comes back", Until(() => Math.Abs(a.TempoFader - tempo) < 1e-6), $"{a.TempoFader}, {tempo}");
+        Send(0x91, 20, 127);
+        Send(0xB1, 30, 68);
+        Check("S2 MK3: and scratches when it is", a.IsScratching && Math.Abs(a.TempoFader - tempo) < 1e-6);
+        Send(0x91, 20, 0);
+        Check("until it is let go", Until(() => !a.IsScratching));
+        Send(0x92, 2, 127);
+
+        Use("Pioneer DJ DDJ-FLX4");
+        page.Browsed = 0;
+        Send(0xB6, 64, 1); Send(0xB6, 64, 1); Send(0xB6, 64, 127);
+        Check("FLX4: the browse encoder is heard", page.Browsed == 1, $"{page.Browsed}");
+        Send(0xB0, 0, 0);
+        top = a.TempoFader;
+        Send(0xB0, 0, 127);
+        Check("FLX4: the tempo fader is not reversed", top == 1 && a.TempoFader == 0, $"{top}, {a.TempoFader}");
+
+        Use("DDJ-SB3");
+        Send(0xB0, 0, 90);         // once: a second would stop what the first had started
+        Thread.Sleep(50);
+        Check("SB3: deck A's tempo fader leaves deck B alone", b.State == DeckStates.Stopped, $"{b.State}");
+        Send(0x91, 12, 127);
+        Check("SB3: deck B's cue plays while held", Until(() => b.IsPlaying));
+        Send(0x91, 12, 0);
+        Check("and stops when let go", Until(() => !b.IsPlaying));
+    }
+
+    static BASS_MIDI_EVENT[] Convert(int status, int data1, int data2) {
+        return BassMidi.BASS_MIDI_ConvertEvents([(byte)status, (byte)data1, (byte)data2], BASSMIDIEventMode.BASS_MIDI_EVENTS_STRUCT) ?? [];
+    }
+
+    static IEnumerable<(string, string, MidiControllerProfile.MidiMapping)> MappingsOf(object owner, string section) {
+        return owner.GetType().GetProperties()
+            .Where(p => p.PropertyType == typeof(MidiControllerProfile.MidiMapping))
+            .Select(p => (section, p.Name, (MidiControllerProfile.MidiMapping)p.GetValue(owner)!))
+            .Where(m => m.Item3.EventType != BASSMIDIEvent.MIDI_EVENT_NONE);
+    }
+
+    static readonly (string, string)[] Pairs = [
+        ("BrowseUp", "BrowseDown"), ("LoopSizeIncrease", "LoopSizeDecrease"), ("JumpSizeIncrease", "JumpSizeDecrease"),
+        ("JumpForward", "JumpBackward"), ("JogWheelForward", "JogWheelBackward"), ("JogWheel", "JogBend"),
+    ];
+
+    // The two directions of an encoder, a platter's two uses, or one effect knob for both decks.
+    static bool MayShare((string Section, string Name, MidiControllerProfile.MidiMapping Map) x, (string Section, string Name, MidiControllerProfile.MidiMapping Map) y) {
+        if(x.Section != y.Section) return x.Name == y.Name && x.Name.StartsWith("Fx");
+        if(!Pairs.Contains((x.Name, y.Name))) return false;
+        bool relative = x.Map.Mode == MidiControllerProfile.MappingModes.Relative && y.Map.Mode == x.Map.Mode;
+        return relative || x.Map.Parameter != y.Map.Parameter;
     }
 
     // A click on every beat over a quiet tone, with the analysis the file browser would have done.

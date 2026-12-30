@@ -88,13 +88,17 @@ namespace Diyokee {
             foreach(PropertyInfo prop in MappingProperties(typeof(MidiControllerProfile.GeneralMapping))) {
                 Add(profile.General, prop, "general", t => t switch {
                     BASSMIDIEvent.MIDI_EVENT_NOTE => MatchOn.Parameter,
-                    BASSMIDIEvent.MIDI_EVENT_EXPRESSION => MatchOn.Channel,
                     BASSMIDIEvent.MIDI_EVENT_CONTROL => MatchOn.Controller,
-                    _ => null,
+                    // Every CC that BASS gives an event type of its own. Only CC 11 was let through
+                    // once, which lost Pioneer's browse encoder: it is CC 64, and arrives as SUSTAIN.
+                    _ => MatchOn.Channel,
                 });
             }
 
             foreach(MidiControllerProfile.PlayerMapping player in profile.Players) {
+                player.JogWheel.NeedsTouch = player.JogTouch.EventType != BASSMIDIEvent.MIDI_EVENT_NONE
+                                             && player.JogWheel.SameControlAs(player.JogBend);
+
                 foreach(PropertyInfo prop in MappingProperties(typeof(MidiControllerProfile.PlayerMapping))) {
                     Add(player, prop, $"player{player.Index}", t => t switch {
                         BASSMIDIEvent.MIDI_EVENT_NOTE => MatchOn.Note,

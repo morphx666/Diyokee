@@ -530,6 +530,8 @@
                 <span class="b-what">@Describe(m!)</span>
                 @if(m!.Mode == MidiControllerProfile.MappingModes.Relative) {
                     <i class="fa-solid fa-rotate b-rel"></i>
+                } else if(HasPosition(property, m)) {
+                    <i class="fa-solid fa-right-left b-invert @(m.Invert ? "on" : "")" title="@(m.Invert ? "Reversed - click to undo" : "Reverse")" @onclick="() => m.Invert = !m.Invert" @onclick:stopPropagation="true"></i>
                 }
                 <span class="b-ch">@(m.Channel + 1)</span>
                 <i class="fa-solid fa-xmark b-clear" title="Clear" @onclick="() => DeleteMapping(property, section)" @onclick:stopPropagation="true"></i>
@@ -538,6 +540,26 @@
             }
         </div>
     };
+
+    // A fader or a knob, which may count the wrong way. The buttons and encoders cannot.
+    private static bool HasPosition(string property, MidiControllerProfile.MidiMapping m) {
+        if(m.EventType == BASSMIDIEvent.MIDI_EVENT_NOTE) return false;
+        return property is nameof(MidiControllerProfile.GeneralMapping.Gain)
+                        or nameof(MidiControllerProfile.GeneralMapping.Crossfader)
+                        or nameof(MidiControllerProfile.PlayerMapping.Volume)
+                        or nameof(MidiControllerProfile.PlayerMapping.Tempo)
+                        or nameof(MidiControllerProfile.PlayerMapping.EqHi)
+                        or nameof(MidiControllerProfile.PlayerMapping.EqMid)
+                        or nameof(MidiControllerProfile.PlayerMapping.EqLow)
+                        or nameof(MidiControllerProfile.PlayerMapping.Color)
+            || (property.StartsWith("Fx") && !IsFxSwitch(property));
+    }
+
+    private static bool IsFxSwitch(string property) => property
+            is nameof(MidiControllerProfile.PlayerMapping.FxReverb)
+            or nameof(MidiControllerProfile.PlayerMapping.FxDelay)
+            or nameof(MidiControllerProfile.PlayerMapping.FxFlanger)
+            or nameof(MidiControllerProfile.PlayerMapping.FxChopper);
 
     private void Learn(bool listening, string property, object section, string sectionName) {
         if(listening) StopListening();
@@ -563,6 +585,7 @@
         [BASSMIDIEvent.MIDI_EVENT_PAN] = 10,
         [BASSMIDIEvent.MIDI_EVENT_EXPRESSION] = 11,
         [BASSMIDIEvent.MIDI_EVENT_BANK_LSB] = 32,
+        [(BASSMIDIEvent)85] = 42,       // newer than BASS.NET's names for them
         [BASSMIDIEvent.MIDI_EVENT_SUSTAIN] = 64,
         [BASSMIDIEvent.MIDI_EVENT_PORTAMENTO] = 65,
         [BASSMIDIEvent.MIDI_EVENT_SOSTENUTO] = 66,

@@ -378,12 +378,12 @@
         "Controller": 35
       },
       "LoopSizeIncrease": {
-        "EventType": 64,
-        "Note": 33,
+        "EventType": 1,
+        "Note": 4,
         "Channel": 1,
-        "Velocity": 65,
-        "Parameter": 16673,
-        "Controller": 33
+        "Velocity": 127,
+        "Parameter": 32516,
+        "Controller": 4
       },
       "LoopSizeDecrease": {
         "EventType": 1,
