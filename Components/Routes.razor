@@ -1,6 +1,17 @@
-﻿<Router AppAssembly="typeof(Program).Assembly">
+﻿@inject ConsoleConnection Connection
+
+<Router AppAssembly="typeof(Program).Assembly">
     <Found Context="routeData">
         <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
 </Router>
+
+@code {
+    // Told by the page's own request, because Blazor's connection does not say. It travels signed, so
+    // the browser cannot claim to be another computer.
+    [Parameter]
+    public string Computer { get; set; } = "";
+
+    protected override void OnInitialized() => Connection.Computer = Computer;
+}

@@ -22,7 +22,7 @@
 </head>
 
 <body>
-    <Routes @rendermode="Live" />
+    <Routes Computer="@(Http?.Items[ConsoleSessions.ComputerItem] as string ?? "")" @rendermode="Live" />
     <script src="_framework/blazor.web.js"></script>
 
     <script>
@@ -213,6 +213,9 @@
 </html>
 
 @code {
+    [CascadingParameter]
+    private HttpContext? Http { get; set; }
+
     // Not prerendered: that would build the whole console twice, and the first copy, thrown away a
     // moment later, would start reading the music folder for nothing. It is also why every script is
     // here - a script tag inside a component does not run when the component is rendered live.

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.WebSockets;
@@ -25,7 +26,9 @@ using PlayerSettings = Diyokee.Settings.PlayerSettings;
 //     dotnet run --project tools/decktest/decktest.csproj
 //
 // It plays into BASS's "no sound" device, which consumes audio in real time and makes none, so it
-// is silent and takes about as long as the playing it checks: under a minute.
+// is silent and takes about as long as the playing it checks. The groups that do not depend on each
+// other therefore run at the same time, each part in a process of its own; to run one alone, name it:
+// first, second, mixer, sharing.
 //
 // Positions are checked against the clock with a tolerance, because that is what a deck is played
 // by; the frame-exact checks on the engine itself are in tools/enginetest.
@@ -78,8 +81,17 @@ internal static class DeckTest {
         return deck;
     }
 
-    static int Main() {
+    static readonly string[] Parts = ["first", "second", "mixer", "sharing"];
+    static string part = "";
+
+    static int Main(string[] args) {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+        if(args.Length == 0) return RunAll();
+        part = args[0];
+        if(!Parts.Contains(part)) {
+            Console.WriteLine($"There is no part called {part}: {string.Join(", ", Parts)}");
+            return 2;
+        }
         App.Logger = NullLogger.Instance;
         App.Settings.EqualizerProfiles.Add(new() { Name = "Test", Low = 70, Mid = 1000, Hi = 13000 });
         App.Settings.Playback.EqProfile = "Test";
@@ -99,6 +111,34 @@ internal static class DeckTest {
         DFile other = MakeTrack("other", 40);
         DFile brief = MakeTrack("brief", 3);
 
+        if(part == "first") FirstDeckChecks(track, other);
+        if(part == "second") SecondDeckChecks(track, other, brief);
+        if(part == "mixer") MixerChecks(track, other);
+        if(part == "sharing") {
+            SessionChecks();
+            SharingChecks();
+        }
+
+        Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) FAILED.");
+        return failures == 0 ? 0 : 1;
+    }
+
+    static int RunAll() {
+        Task<(int Code, string Output)>[] runs = [.. Parts.Select(p => Task.Run(() => {
+            using Process run = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, p) { RedirectStandardOutput = true })!;
+            string output = run.StandardOutput.ReadToEnd();
+            run.WaitForExit();
+            return (run.ExitCode, output);
+        }))];
+        for(int i = 0; i < Parts.Length; i++) Console.WriteLine($"==== {Parts[i]}\n{runs[i].Result.Output}");
+
+        // By exit code: a part that crashed never got as far as counting its failures.
+        string[] bad = [.. Parts.Where((_, i) => runs[i].Result.Code != 0)];
+        Console.WriteLine(bad.Length == 0 ? "All parts passed." : $"FAILED: {string.Join(", ", bad)}");
+        return bad.Length == 0 ? 0 : 1;
+    }
+
+    static void FirstDeckChecks(DFile track, DFile other) {
         // ------------------------------------------------------------------ 1
         Console.WriteLine("[1] An empty deck");
         using(Deck deck = NewDeck()) {
@@ -109,9 +149,9 @@ internal static class DeckTest {
             deck.JumpForward();
             deck.SetTempo(0.3);
             deck.SyncBpmToOther();
-            deck.BeginScratch();
-            deck.ScratchBy(50);
-            deck.EndScratch();
+            deck.BeginScratch(mouse);
+            deck.ScratchBy(mouse, 50);
+            deck.EndScratch(mouse);
             Check("stays Empty whatever is pressed", deck.State == DeckStates.Empty);
             deck.SetLoopSize(4, true);
             Check("still saves a loop size picked on it", App.Settings.Playback.Players[0].LoopSize == 4);
@@ -258,6 +298,9 @@ internal static class DeckTest {
             Check("and leaves when it is switched off", Until(() => deck.PositionSeconds > end + 0.2));
         }
 
+    }
+
+    static void SecondDeckChecks(DFile track, DFile other, DFile brief) {
         // ------------------------------------------------------------------ 6
         Console.WriteLine("[6] Scratching");
         using(Deck deck = Loaded(track)) {
@@ -267,15 +310,15 @@ internal static class DeckTest {
             deck.Changed += () => changes++;
             double secondsPerPixel = DFile.TimeSlice / deck.WaveformBarWidth * App.Settings.Playback.Scratch.MouseSensitivity;
 
-            deck.BeginScratch();
+            deck.BeginScratch(mouse);
             Check("a stopped deck can be grabbed", deck.IsScratching && deck.State == DeckStates.Stopped);
-            for(int i = 0; i < 40; i++) { deck.ScratchBy(2); Thread.Sleep(10); }
+            for(int i = 0; i < 40; i++) { deck.ScratchBy(mouse, 2); Thread.Sleep(10); }
             Thread.Sleep(400);
             Near("the record follows the hand", deck.PositionSeconds, 15 + 80 * secondsPerPixel, 0.06);
-            for(int i = 0; i < 40; i++) { deck.ScratchBy(-4); Thread.Sleep(10); }
+            for(int i = 0; i < 40; i++) { deck.ScratchBy(mouse, -4); Thread.Sleep(10); }
             Thread.Sleep(400);
             Near("backwards too", deck.PositionSeconds, 15 - 80 * secondsPerPixel, 0.06);
-            deck.EndScratch();
+            deck.EndScratch(mouse);
             Thread.Sleep(1500);
             double rest = deck.PositionSeconds;
             Thread.Sleep(200);
@@ -290,6 +333,23 @@ internal static class DeckTest {
             Check("a platter holds a playing deck", deck.IsScratching && deck.IsPlaying);
             deck.JogTouchChanged(false);
             Check("which is let go once the platter is still", Until(() => !deck.IsScratching, 1000));
+
+            // Two people, or one and the controller, on one record.
+            object someone = new();
+            Check("the record belongs to whoever grabbed it first", deck.BeginScratch(mouse) && !deck.BeginScratch(someone));
+            deck.EndScratch(someone);
+            deck.JogTouchChanged(true);
+            deck.ScratchByTicks(5, 720);
+            deck.JogTouchChanged(false);
+            Thread.Sleep(300);
+            Check("which neither another person nor the platter can take, or let go of", deck.IsScratching);
+            deck.EndScratch(mouse);
+            Check("until it is let go", !deck.IsScratching && deck.BeginScratch(someone));
+            deck.EndScratch(someone);
+            deck.ScratchByTicks(5, 720);
+            Check("then the platter can have it, and the mouse cannot", deck.IsScratching && !deck.BeginScratch(mouse));
+            Check("until it is still", Until(() => !deck.IsScratching, 1000) && deck.BeginScratch(mouse));
+            deck.EndScratch(mouse);
         }
 
         // ------------------------------------------------------------------ 7
@@ -430,26 +490,24 @@ internal static class DeckTest {
         gone.Play(false);
         Thread.Sleep(200);
         Check("it does not play and its loops have ended", after == 0 && !gone.IsPlaying);
-
-        MixerChecks(track, other);
-        SessionChecks();
-        SharingChecks();
-
-        Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) FAILED.");
-        return failures == 0 ? 0 : 1;
     }
 
+    static readonly object mouse = new();
+
     // A page as the mixer sees one.
-    sealed class FakePage : IConsolePage {
+    sealed class FakePage(string computer = "192.168.250.7", long turn = 1) : IConsolePage {
+        public bool IsThere { get; set; } = true;
+        public string Computer => computer;
+        public long Turn => turn;
+        public long LastUsed { get; set; }
         public bool Snap => true;
         public Deck? PreviewDeck => null;
-        public int Browsed, Displacements;
+        public int Browsed;
         public Deck? Asked;
         public void ToggleFoldersFiles() { }
         public void ExpandFolder() { }
         public void Browse(int direction) => Browsed += direction;
         public void LoadSelectedFile(Deck deck) => Asked = deck;
-        public void Displaced() => Displacements++;
     }
 
     static void MixerChecks(DFile track, DFile other) {
@@ -532,10 +590,20 @@ internal static class DeckTest {
         Midi("BrowseDown", "general", 127);
         Midi("LoadSelectedFile", "player1", 127);
         Check("asks the page for it when there is one", first.Browsed == 1 && first.Asked == b);
+        second.LastUsed = 5;
         mixer.Attach(second);
-        mixer.Detach(first);
-        Check("a newer page takes over, and the older one closing does not matter", first.Displacements == 1 && mixer.Page == second);
-        mixer.Detach(second);
+        Check("of two on one computer, the one used last", mixer.MainPage == second);
+        first.LastUsed = 6;
+        FakePage guest = new("192.168.250.8", 2) { LastUsed = 9 };
+        mixer.Attach(guest);
+        Check("not one on a computer that came later", mixer.MainPage == first);
+        FakePage here = new(ConsoleSessions.ThisComputer, 3);
+        mixer.Attach(here);
+        Check("but one on the computer running Diyokee before any", mixer.MainPage == here);
+        here.IsThere = false;
+        Check("unless its browser has gone", mixer.MainPage == first);
+        foreach(FakePage page in new[] { first, second, guest, here }) mixer.Detach(page);
+        Check("and none once all are closed", mixer.MainPage == null);
 
         IDisposable learning = mixer.PauseMidi(), alsoLearning = mixer.PauseMidi();
         learning.Dispose();
@@ -578,20 +646,39 @@ internal static class DeckTest {
                                                     && Id("172.32.0.1").Verdict == ConsoleSessions.Verdicts.Outside);
         Check("a neighbour is asked to use IPv4", Id("fe80::1234:5678:9abc:def0").Verdict == ConsoleSessions.Verdicts.NeedsIPv4);
 
-        Check("the first computer gets in", Enter("192.168.250.7") == ConsoleSessions.Verdicts.Welcome);
-        IDisposable tab = sessions.Connect("192.168.250.7")!;
-        IDisposable tab2 = sessions.Connect("192.168.250.7")!;
+        const ConsoleSessions.Verdicts Welcome = ConsoleSessions.Verdicts.Welcome, Waiting = ConsoleSessions.Verdicts.Waiting,
+                                       Full = ConsoleSessions.Verdicts.Full, Refused = ConsoleSessions.Verdicts.Refused;
+        const string first = "192.168.250.7", second = "192.168.250.8", third = "192.168.250.9";
+
+        Check("the first computer gets in", Enter(first) == Welcome);
+        IDisposable tab = sessions.Connect(first)!;
+        IDisposable tab2 = sessions.Connect(first)!;
         clock.Now += TimeSpan.FromHours(1);
-        Check("and keeps its place while connected", Enter("192.168.250.8") == ConsoleSessions.Verdicts.Full && Enter("127.0.0.1") == ConsoleSessions.Verdicts.Full);
+        Check("the next one has to be let in", Enter(second) == Waiting && sessions.Connect(second) == null);
+        Check("but not the one running Diyokee", Enter("127.0.0.1") == Welcome);
+        Check("and then there is no room for another", Enter(second) == Full);
+        clock.Now += ConsoleSessions.Grace;
+        sessions.Answer(second, false);
+        Check("one that is refused stays out", Enter(second) == Refused && sessions.Connect(second) == null);
+        sessions.Answer(third, true);
+        Check("one that is allowed is in", Enter(third) == Welcome && sessions.Now().Here.SequenceEqual([first, third]));
+        sessions.Answer(third, false);
+        Check("and cannot be refused once it is", Enter(third) == Welcome);
+        IDisposable guest = sessions.Connect(third)!;
+        Check("the one here longest comes first", sessions.TurnOf(first) < sessions.TurnOf(third) && sessions.TurnOf(second) == long.MaxValue);
+
         tab.Dispose();
         tab.Dispose();
         clock.Now += TimeSpan.FromMinutes(1);
-        Check("a second tab is not a second user, and keeps the place too", Enter("192.168.250.8") == ConsoleSessions.Verdicts.Full);
+        Check("a second tab is not a second user, and keeps the place too", Enter("127.0.0.1") == Full);
         tab2.Dispose();
         clock.Now += TimeSpan.FromSeconds(1);
-        Check("a reload does not lose it", Enter("192.168.250.8") == ConsoleSessions.Verdicts.Full && Enter("192.168.250.7") == ConsoleSessions.Verdicts.Welcome);
+        Check("a reload does not lose it", Enter("127.0.0.1") == Full && Enter(first) == Welcome);
         clock.Now += ConsoleSessions.Grace;
-        Check("it is free soon after the last tab closes", Enter("192.168.250.8") == ConsoleSessions.Verdicts.Welcome);
+        Check("it is free soon after the last tab closes", sessions.Now().Here.SequenceEqual([third]));
+        Check("and whoever has been in may come back without asking", Enter(first) == Welcome);
+        clock.Now += ConsoleSessions.Grace;
+        Check("a refusal holds even with nobody there", sessions.Now().Here.Length == 1 && Enter(second) == Refused);
 
         // The middleware, with a request that has come from each.
         (int Status, bool Reached, string Body) Ask(string from, string path) {
@@ -606,12 +693,16 @@ internal static class DeckTest {
             http.Response.Body.Position = 0;
             return (http.Response.StatusCode, reached, new StreamReader(http.Response.Body).ReadToEnd());
         }
-        Check("whoever holds the place reaches the page", Ask("192.168.250.8", "/").Reached && Ask("192.168.250.8", "/_blazor").Reached);
-        var refused = Ask("192.168.250.9", "/");
-        Check("another gets a plain page saying why", !refused.Reached && refused.Status == 403 && refused.Body.Contains("already in use") && refused.Body.Contains("Try again"));
-        Check("and no way round it", !Ask("192.168.250.9", "/_blazor/negotiate").Reached && !Ask("203.0.113.9", "/").Reached);
-        Check("nor may it send tracks", !Ask("192.168.250.9", ImportedTracks.Route).Reached && !Ask("203.0.113.9", ImportedTracks.Route).Reached
-              && Ask("192.168.250.8", ImportedTracks.Route).Reached);
+        Check("whoever is in reaches the page", Ask(third, "/").Reached && Ask(third, "/_blazor").Reached);
+        var waiting = Ask("192.168.250.10", "/");
+        Check("a newcomer gets a page that waits", !waiting.Reached && waiting.Status == 403 && waiting.Body.Contains("Waiting to be let in") && waiting.Body.Contains("fetch(\"/join\""));
+        Check("one that was refused is told", Ask(second, "/") is { Reached: false, Status: 403 } no && no.Body.Contains("not let in"));
+        Ask(first, "/");
+        var refused = Ask("192.168.250.10", "/");
+        Check("with two in, a third is told there is no room", !refused.Reached && refused.Status == 403 && refused.Body.Contains("already in use") && refused.Body.Contains("Try again"));
+        Check("and there is no way round it", new[] { "192.168.250.10", second, "203.0.113.9" }.All(x => !Ask(x, "/_blazor/negotiate").Reached && !Ask(x, ImportedTracks.Route).Reached)
+              && Ask(third, ImportedTracks.Route).Reached);
+        guest.Dispose();
 
         RealConnections(server);
 
@@ -651,7 +742,9 @@ internal static class DeckTest {
         int port = new Uri(app.Urls.First()).Port;
         using HttpClient web = new();
         int Get(string from) => (int)web.GetAsync($"http://127.0.0.1:{port}/?from={from}").Result.StatusCode;
-        const string first = "192.168.250.7", second = "192.168.250.8";
+        const string first = "192.168.250.7", second = "192.168.250.8", third = "192.168.250.9";
+
+        Task<HttpResponseMessage> Join(string from, CancellationToken cancel = default) => web.GetAsync($"http://127.0.0.1:{port}/join?from={from}", cancel);
 
         try {
             int opened = Get(first);
@@ -661,14 +754,32 @@ internal static class DeckTest {
             Check("an open page keeps its computer's place for as long as it is connected", opened == 200 && Get(second) == 403 && Get(first) == 200);
             clock.Now += TimeSpan.FromHours(1);
             Check("and goes on keeping it", Get(second) == 403);
+
+            CancellationTokenSource left = new();
+            Task<HttpResponseMessage> join = Join(second, left.Token);
+            Check("a waiting page is announced", Until(() => sessions.Now().Asking.SequenceEqual([second])));
+            left.Cancel();
+            Check("until it is closed", Until(() => sessions.Now().Asking.Length == 0));
+            join = Join(second);
+            Until(() => sessions.Now().Asking.Length == 1);
+            bool early = join.IsCompleted;
+            sessions.Answer(second, true);
+            Check("it hears as soon as it is allowed, and is in", !early && join.Wait(3000) && join.Result.StatusCode == HttpStatusCode.OK && Get(second) == 200);
+            Check("and is no longer waiting", sessions.Now() is { Asking.Length: 0, Here.Length: 2 });
+            join = Join(third);
+            Check("one that finds no room is not kept waiting", join.Wait(3000) && Get(third) == 403);
+
+            clock.Now += ConsoleSessions.Grace;
+            join = Join(third);
+            Until(() => sessions.Now().Asking.Length == 1);
             page.Abort();
-            Check("until it goes", Until(() => { clock.Now += ConsoleSessions.Grace; return Get(second) == 200; }));
+            Check("if everybody leaves, whoever was waiting is let in", Until(() => { clock.Now += TimeSpan.FromSeconds(1); return join.IsCompleted; }, 8000) && Get(third) == 200);
 
             clock.Now += ConsoleSessions.Grace;
             Task poll = web.GetAsync($"http://127.0.0.1:{port}/_blazor?poll&from={first}");
             polled.Task.Wait(5000);
             clock.Now += TimeSpan.FromHours(1);
-            Check("so does one whose browser cannot use WebSockets", Get(second) == 403);
+            Check("a browser that cannot use WebSockets keeps its place too", sessions.Now().Here.SequenceEqual([first]));
             endPoll.SetResult();
             poll.Wait(5000);
         } finally {
@@ -847,7 +958,7 @@ internal static class DeckTest {
 
     // A click on every beat over a quiet tone, with the analysis the file browser would have done.
     static DFile MakeTrack(string name, int seconds) {
-        string path = Path.Combine(AppContext.BaseDirectory, name + ".wav");
+        string path = Path.Combine(AppContext.BaseDirectory, $"{part}-{name}.wav");
         int frames = Rate * seconds;
         short[] pcm = new short[frames * 2];
         for(int i = 0; i < frames; i++) {

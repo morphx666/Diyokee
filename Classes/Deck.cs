@@ -342,9 +342,23 @@ public sealed class Deck : IDisposable {
         engine.FollowTime = s.FollowTime;
     }
 
-    // The platter has been grabbed. From here until EndScratch the hand sets playback speed.
-    public void BeginScratch() {
-        if(engine == null || !Program.Settings.Playback.Scratch.Enabled) return;
+    // Whose hand is on the record: a waveform on somebody's page, or the platter. Whoever grabbed it
+    // first has it until they let go, because the engine follows one position and two hands would
+    // each drag it back to theirs. A holder counts only while the engine is touched - loading another
+    // track makes a new engine, which nobody is holding.
+    private object? hand;
+    private static readonly object Platter = new();
+
+    private bool Holds(object who) => ReferenceEquals(Volatile.Read(ref hand), who);
+
+    // The record has been grabbed. From here until EndScratch the hand sets playback speed. False if it
+    // could not be: somebody else has it, or there is nothing to grab.
+    public bool BeginScratch(object who) {
+        if(engine == null || !Program.Settings.Playback.Scratch.Enabled) return false;
+
+        object? holder = Volatile.Read(ref hand);
+        if(holder != null && holder != who && engine.IsTouched) return false;
+        if(Interlocked.CompareExchange(ref hand, who, holder) != holder) return false;
 
         ApplyScratchSettings();
 
@@ -364,6 +378,7 @@ public sealed class Deck : IDisposable {
         gestureOffsetSeconds = 0;
         engine.Resume();
         engine.Touch();
+        return true;
     }
 
     // How far the hand has dragged the record since it was grabbed, in source seconds. The engine
@@ -378,8 +393,8 @@ public sealed class Deck : IDisposable {
     //
     // There is deliberately no time argument: how long the hand took to get here is exactly the
     // quantity that used to be divided by, and the engine does not need it.
-    public void ScratchBy(double deltaPixels) {
-        if(engine == null || !engine.IsTouched || WaveformBarWidth <= 0) return;
+    public void ScratchBy(object who, double deltaPixels) {
+        if(engine == null || !engine.IsTouched || !Holds(who) || WaveformBarWidth <= 0) return;
 
         gestureOffsetSeconds += deltaPixels * DFile.TimeSlice / WaveformBarWidth
                                 * Program.Settings.Playback.Scratch.MouseSensitivity;
@@ -440,12 +455,10 @@ public sealed class Deck : IDisposable {
     private void ScratchByTicks(int ticks, int ticksPerRevolution, bool fromTopPlate) {
         if(engine == null || ticksPerRevolution <= 0) return;
 
-        if(!engine.IsTouched) {
-            BeginScratch();
-
-            // Still not engaged means scratching is switched off or the deck has no track, and
-            // neither is something to keep retrying per tick.
-            if(!engine.IsTouched) return;
+        if(!engine.IsTouched || !Holds(Platter)) {
+            // Refused means scratching is switched off, the deck has no track, or somebody has the
+            // record with the mouse.
+            if(!BeginScratch(Platter)) return;
             jogAutoEngaged = true;
         }
 
@@ -569,7 +582,7 @@ public sealed class Deck : IDisposable {
         if(touched) {
             // Re-grabbing an already engaged gesture would reset the accumulated displacement and
             // jump the record, so only a fresh grab begins one.
-            if(engine == null || !engine.IsTouched) BeginScratch();
+            if((engine == null || !engine.IsTouched || !Holds(Platter)) && !BeginScratch(Platter)) return;
             jogAutoEngaged = false;
             lastJogTickAt = DateTime.UtcNow;
 
@@ -583,9 +596,10 @@ public sealed class Deck : IDisposable {
         }
 
         jogTouchHeld = false;
+        if(!Holds(Platter)) return;
 
         if(DateTime.UtcNow - lastJogTickAt > JogIdleRelease) {
-            EndScratch();
+            EndScratch(Platter);
             jogAutoEngaged = false;
         } else {
             // The hand let go of the sensor but the platter is still moving. Hand it to the idle
@@ -601,16 +615,19 @@ public sealed class Deck : IDisposable {
         if(DateTime.UtcNow - lastJogTickAt < JogIdleRelease) return;
 
         jogAutoEngaged = false;
-        EndScratch();
+        EndScratch(Platter);
     }
 
-    public void EndScratch() {
+    public void EndScratch(object who) {
         // Cleared whether or not there was a gesture to end: a stale hold would keep the rim
         // locked out of bending for as long as the deck lived.
-        jogTouchHeld = false;
+        if(who == Platter) jogTouchHeld = false;
 
-        if(engine == null || !engine.IsTouched) return;
-        engine.Release();
+        if(!Holds(who)) return;
+        if(engine is { IsTouched: true }) engine.Release();
+
+        // Last, so that nobody can take the record between the two and have it let go for them.
+        Interlocked.CompareExchange(ref hand, null, who);
     }
 
     public bool IsScratching => engine?.IsTouched ?? false;
@@ -1395,6 +1412,12 @@ public sealed class Deck : IDisposable {
             case FxKnobs.FlangerResonance: fx.FlangerResonance = value; Effects.Flanger.Resonance = value; break;
             case FxKnobs.FlangerMix: fx.FlangerMix = value; Effects.Flanger.Mix = value; break;
         }
+        Raise(FxChanged);
+    }
+
+    public void SetChopperPattern(int[] pattern) {
+        Settings.Fx.ChopperPattern = pattern;
+        Effects.Chopper.Pattern = pattern;
         Raise(FxChanged);
     }
 

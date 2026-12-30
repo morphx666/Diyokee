@@ -442,7 +442,7 @@
         if(Mode == Modes.Full) Deck?.ReleaseOverview();
         if(scratching) {
             scratching = false;
-            Deck?.EndScratch();
+            Deck?.EndScratch(this);
         }
     }
 
@@ -515,13 +515,12 @@
                     if(GridEditing) {
                         if(!onZoomButtons) BeginAnchorDrag();
                     } else if(!onZoomButtons) {
-                        scratching = true;
-                        Deck.BeginScratch();
+                        scratching = Deck.BeginScratch(this);
                     }
                 } else {
                     if(scratching) {
                         scratching = false;
-                        Deck.EndScratch();
+                        Deck.EndScratch(this);
                     }
                     if(draggingAnchor >= 0) await EndAnchorDrag();
                 }
@@ -533,7 +532,7 @@
         switch(Mode) {
             case Modes.AudioSynced:
                 // Dragging right pulls the record backwards, hence the negated delta.
-                if(scratching) Deck.ScratchBy(-mouseState.DeltaX);
+                if(scratching) Deck.ScratchBy(this, -mouseState.DeltaX);
                 else if(draggingAnchor >= 0) await DragAnchor();
                 break;
             case Modes.Full:

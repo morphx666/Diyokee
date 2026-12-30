@@ -16,16 +16,11 @@
    Only known variables set to validated #rrggbb colours reach this - see Theme.ToCssDeclarations. *@
 <style>:root { @Theme.ToCssDeclarations(Program.Settings.Palette) }</style>
 
-@if(displaced) {
-    <div class="displaced">
-        <h1>Diyokee is open in another tab</h1>
-        <button onclick="location.reload()">Use it here</button>
-    </div>
-} else {
 <div class="main-console"
      tabindex="0"
      @onkeydown="HandleKeyDown"
      @onkeyup="HandleKeyUp"
+     @onmousedown="Used"
      @onfocusout="HandleFocusOut"
      @onkeydown:preventDefault="false"
      @onkeyup:preventDefault="false">
@@ -58,7 +53,12 @@
 
             <div class="global-controls">
                 <Knob Name="GAIN" @ref="mainGain" RangeFromCenter="false" Value="Mixer.Gain" ValueChanged="Mixer.SetGain" />
-                <div class="button-thin" @onclick="OpenSettingsDialog"><i class="fa-solid fa-gear"></i></div>
+                <div class="below">
+                    @if(here.Length > 1) {
+                        <div class="connected" title="@($"{here.Length} connected: {string.Join(", ", here)}")"><i class="fa-solid fa-user-group"></i>@here.Length</div>
+                    }
+                    <div class="button-thin" @onclick="OpenSettingsDialog"><i class="fa-solid fa-gear"></i></div>
+                </div>
             </div>
 
             <div class="player">
@@ -144,9 +144,18 @@
                 @ref="filesComponent" />
         </div>
 
-        @if(notice != "") {
-            <div class="notice">@notice</div>
-        }
+        <div class="notices">
+            @foreach(string computer in asking) {
+                <div class="notice" @key="computer">
+                    <span>@computer wants to join</span>
+                    <button class="allow" @onclick="() => Answer(computer, true)">Allow</button>
+                    <button @onclick="() => Answer(computer, false)">Refuse</button>
+                </div>
+            }
+            @if(notice != "") {
+                <div class="notice">@notice</div>
+            }
+        </div>
 
         @if(showSettingsDialog) {
             <Settings
@@ -155,7 +164,6 @@
         }
     </CascadingValue>
 </div>
-}
 
 @code {
     // The page draws the mixer and keeps nothing of its own but what is being browsed. Opening it
@@ -200,13 +208,7 @@
     // Tracks dropped on a deck have been copied here. The folder they go to gets a tab the first time,
     // like any other the user adds.
     private void HandleTracksImported() {
-        string folder = ImportedTracks.Folder;
-        if(mediaProviders.Any(p => p is MediaProviderLocal && ImportedTracks.SameFolder(p.RootPath, folder))) return;
-
-        Diyokee.Settings.MediaProvider added = new() { Name = ImportedTracks.FolderName, RootDirectory = folder };
-        Program.Settings.MediaProviders.Add(added);
-        mediaProviders.Add(new MediaProviderLocal(added.Id, added.Name, folder));
-        shouldRender = true;
+        if(ImportedTracks.AddProvider()) Mixer.AnnounceSettings(false);
     }
 
     // Where this page last was in each provider. The settings have the last of anybody's, which is where
@@ -247,6 +249,7 @@
     // all. Both now clear it, and both clear it towards snapping being ON, which is the state a
     // user who is not holding anything expects.
     private void HandleKeyUp(KeyboardEventArgs e) {
+        Used();
         mouseState.ShiftDown = e.ShiftKey;
     }
 
@@ -257,6 +260,7 @@
     }
 
     private async Task HandleKeyDown(KeyboardEventArgs e) {
+        Used();
         mouseState.ShiftDown = e.ShiftKey;
         if(e.ShiftKey && e.CtrlKey) {
             switch(e.Code) {
@@ -304,13 +308,56 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task ToggleFxPanel() {
+    private void ToggleFxPanel() {
         Program.Settings.Playback.FxPanelExpanded = !Program.Settings.Playback.FxPanelExpanded;
-        shouldRender = true;
+        Mixer.AnnounceSettings(false);
+    }
 
-        // The divider sizes the decks from the mouse position less everything above and between
-        // them, measured when it last laid out - which no longer includes the FX row's new height.
-        if(playersResize != null) await playersResize.OnResize();
+    // On this page or on another.
+    private void HandleSettingsChanged(bool saved) => _ = InvokeAsync(async () => {
+        // The page that saved them does its own when the dialog closes.
+        if(!showSettingsDialog) SetMediaProviders(keep: true);
+        shouldRender = true;
+        StateHasChanged();
+        if(filesComponent != null) await filesComponent.Redraw();
+
+        // What takes room on the page may have come or gone, and the divider sizes the decks from the
+        // mouse position less everything above and between them, measured when it last laid out.
+        if(saved) await JS.InvokeVoidAsync("forceRefresh");
+        else if(playersResize != null) await playersResize.OnResize();
+    });
+
+    // ---------------------------------------------------------------- who else is here
+
+    private string[] here = [];
+    private string[] asking = [];
+
+    private void Answer(string computer, bool allow) {
+        Program.Consoles.Answer(computer, allow);
+        ShowWhoIsHere();
+    }
+
+    private void ShowWhoIsHere() {
+        var now = Program.Consoles.Now();
+        if(now.Here.SequenceEqual(here) && now.Asking.SequenceEqual(asking)) return;
+        (here, asking) = now;
+        shouldRender = true;
+    }
+
+    // Looked at rather than announced: a computer leaves by not being heard from for a while.
+    private readonly CancellationTokenSource closing = new();
+    private async Task WatchWhoIsHere() {
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
+        try {
+            while(await timer.WaitForNextTickAsync(closing.Token)) {
+                await InvokeAsync(() => {
+                    ShowWhoIsHere();
+                    if(shouldRender) StateHasChanged();
+                });
+            }
+        } catch(OperationCanceledException) {
+        } catch(ObjectDisposedException) {
+        }
     }
 
     private void HandleDividerResize((string name, double value) args) {
@@ -322,39 +369,47 @@
     }
 
     // One of the mixer's four controls has moved, by whatever means.
-    private int showQueued;
-    private void HandleMixerChanged() {
-        if(Interlocked.Exchange(ref showQueued, 1) == 1) return;
-        _ = InvokeAsync(() => {
-            Volatile.Write(ref showQueued, 0);     // before reading them, so a move meanwhile gets its own turn
-            crossFader?.Show(Mixer.Crossfader);
-            mainGain?.Show(Mixer.Gain);
-            monitorVolume?.Show(Mixer.MonitorVolume);
-            monitorMix?.Show(Mixer.MonitorMix);
-        });
+    private Paced showMixer = null!;
+    private void HandleMixerChanged() => showMixer.Ask();
+    private void ShowMixer() {
+        crossFader?.Show(Mixer.Crossfader);
+        mainGain?.Show(Mixer.Gain);
+        monitorVolume?.Show(Mixer.MonitorVolume);
+        monitorMix?.Show(Mixer.MonitorMix);
     }
 
-    private void SetMediaProviders() {
+    // What each tab was made from. With keep, one whose settings have not changed stays the same object:
+    // a new one fills the file list again, under whoever is searching it.
+    private readonly Dictionary<IMediaProvider, string> madeFrom = [];
+
+    private void SetMediaProviders(bool keep = false) {
+        Dictionary<string, IMediaProvider> kept = keep ? madeFrom.ToDictionary(m => m.Value, m => m.Key) : [];
+        madeFrom.Clear();
         this.mediaProviders.Clear();
+
+        void Add(Diyokee.Settings.MediaProvider mp, Func<IMediaProvider> make) {
+            string from = string.Join('\n', mp.Id, mp.Type, mp.Name, mp.RootDirectory, mp.AccountId, mp.RefreshToken);
+            if(!kept.TryGetValue(from, out IMediaProvider? provider)) provider = make();
+            madeFrom[provider] = from;
+            this.mediaProviders.Add(provider);
+        }
 
         HashSet<string> dropboxAccounts = [];
 
-        foreach(Diyokee.Settings.MediaProvider mp in Program.Settings.MediaProviders) {
+        foreach(Diyokee.Settings.MediaProvider mp in Program.Settings.MediaProviders.ToArray()) {
             if(mp.Type == "local") {
-                MediaProviderLocal nmp = new(mp.Id,
+                Add(mp, () => new MediaProviderLocal(mp.Id,
                                             mp.Name,
                                             string.IsNullOrEmpty(mp.RootDirectory)
                                                 ? MediaProviderLocal.DefaultDirectory
                                                 : mp.RootDirectory,
-                                            mp.InitialPath);
-                this.mediaProviders.Add(nmp);
+                                            mp.InitialPath));
             } else if(mp.Type == "dropbox") {
                 string refreshToken = Diyokee.Secrets.Unprotect(mp.RefreshToken);
                 if(string.IsNullOrEmpty(DropboxOAuth.AppKey) || string.IsNullOrEmpty(refreshToken) || string.IsNullOrEmpty(mp.AccountId)) continue;
                 DropboxConnection conn = DropboxConnection.GetOrCreate(mp.AccountId, refreshToken);
                 dropboxAccounts.Add(mp.AccountId);
-                MediaProviderDropbox nmp = new(mp.Id, mp.Name, conn, mp.RootDirectory, mp.InitialPath);
-                this.mediaProviders.Add(nmp);
+                Add(mp, () => new MediaProviderDropbox(mp.Id, mp.Name, conn, mp.RootDirectory, mp.InitialPath));
             }
         }
 
@@ -393,12 +448,18 @@
     protected override void OnInitialized() {
         base.OnInitialized();
         Deck.AudioDevicesChanged += HandleAudioDevicesChanged;
+        showMixer = new(InvokeAsync, ShowMixer);
         Mixer.Changed += HandleMixerChanged;
+        Mixer.SettingsChanged += HandleSettingsChanged;
+        ShowWhoIsHere();
+        _ = WatchWhoIsHere();
     }
 
     public void Dispose() {
         Deck.AudioDevicesChanged -= HandleAudioDevicesChanged;
         Mixer.Changed -= HandleMixerChanged;
+        Mixer.SettingsChanged -= HandleSettingsChanged;
+        closing.Cancel();
         Mixer.Detach(this);
         settingsHold?.Dispose();
     }
@@ -418,13 +479,18 @@
 
     // ---------------------------------------------------------------- what the mixer asks of the page
 
-    private volatile bool displaced;
     private bool midiNavigateFolders = true;
 
-    // A browser that crashed or lost the network with a dialog open must not keep the controller off
-    // the decks for the minutes the server goes on waiting for it.
-    bool IConsolePage.Snap => Snap || !Connection.IsUp;
-    Deck? IConsolePage.PreviewDeck => Connection.IsUp ? filesComponent?.PreviewDeck : null;
+    private long lastUsed = Environment.TickCount64;
+    private void Used() => Volatile.Write(ref lastUsed, Environment.TickCount64);
+
+    bool IConsolePage.IsThere => Connection.IsUp;
+    string IConsolePage.Computer => Connection.Computer;
+    long IConsolePage.Turn => Program.Consoles.TurnOf(Connection.Computer);
+    long IConsolePage.LastUsed => Volatile.Read(ref lastUsed);
+
+    bool IConsolePage.Snap => Snap;
+    Deck? IConsolePage.PreviewDeck => filesComponent?.PreviewDeck;
 
     void IConsolePage.ToggleFoldersFiles() {
         midiNavigateFolders = !midiNavigateFolders;
@@ -447,17 +513,6 @@
     });
 
     void IConsolePage.LoadSelectedFile(Deck deck) => InvokeAsync(() => LoadFile(deck, selectedFile));
-
-    // Draws the notice instead of the console, which takes everything that follows the decks with it.
-    void IConsolePage.Displaced() {
-        displaced = true;
-        InvokeAsync(() => {
-            settingsHold?.Dispose();
-            showSettingsDialog = false;
-            shouldRender = true;
-            StateHasChanged();
-        });
-    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if(firstRender) {

@@ -13,16 +13,41 @@
         }
     }
 
-    .notice {
+    // Over the console but never in the way of it: only the notices themselves take clicks.
+    .notices {
         position: fixed;
         z-index: 100;
         left: 50%;
         top: 1rem;
         transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+        pointer-events: none;
+    }
+
+    .notice {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        pointer-events: auto;
         padding: 0.5rem 1.2rem;
         color: var(--text-white);
         background-color: var(--panel-background-color-dark-dark);
         border: 1px solid var(--primary-light);
+
+        button {
+            padding: 0.3rem 0.9rem;
+            border: 1px solid var(--primary-light);
+            color: var(--text-white);
+            background: none;
+            cursor: pointer;
+
+            &.allow {
+                background-color: var(--primary);
+            }
+        }
     }
 
     .fx-row {
@@ -94,6 +119,17 @@
 
             .button-thin {
                 padding: 6px 0;
+            }
+
+            // Somebody at another computer is here too.
+            .connected {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 4px;
+                margin-bottom: 6px;
+                font-size: 0.75rem;
+                color: var(--text-white);
             }
         }
     }
@@ -195,29 +231,5 @@
                 background-color: var(--panel-background-color-light);
             }
         }
-    }
-}
-
-// This page after another tab has taken over.
-.displaced {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1rem;
-    height: 100vh;
-
-    h1 {
-        margin: 0;
-        font-size: 1.4rem;
-        font-weight: 500;
-    }
-
-    button {
-        padding: 0.5rem 1.2rem;
-        border: none;
-        color: #fff;
-        background-color: var(--primary);
-        cursor: pointer;
     }
 }

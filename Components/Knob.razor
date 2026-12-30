@@ -1,7 +1,7 @@
 ﻿@using Diyokee
 @inject IJSRuntime JS
 
-<MouseSupport OnMouseEvent="@HandleMouseEvent">
+<MouseSupport OnMouseEvent="@HandleMouseEvent" @ref="mouse">
     <div class="container" @ondblclick="() => SetValue(DefaultValue ?? 0.5)">
         <div class="knob-container @(Enabled ? "" : "disabled")">
             <div class="knob">
@@ -41,10 +41,25 @@
     private const double minAngle = 1.08;
     private double angleRange = 135.0; // Degrees from center to min/max
 
+    // What is drawn. Value is where the thing it controls is, and the two differ only while the control
+    // is being held and somebody else moves it too: it stays under the hand, and catches up on release.
+    private double shown = 0.5;
+    private MouseSupport? mouse;
+    private bool IsHeld => mouse?.IsHeld ?? false;
+
+    protected override void OnParametersSet() => Follow();
+
+    private void Follow() {
+        if(!IsHeld) shown = Value;
+    }
+
     public async Task SetValue(double newValue, bool updateState = false) {
-        if(Value == newValue) return;
-        Value = newValue;
-        await ValueChanged.InvokeAsync(newValue);
+        if(shown == newValue) return;
+        shown = newValue;
+        if(Value != newValue) {
+            Value = newValue;
+            await ValueChanged.InvokeAsync(newValue);
+        }
 
         if(updateState) await InvokeAsync(StateHasChanged);
     }
@@ -53,16 +68,17 @@
     public void Show(double value) {
         if(Value == value) return;
         Value = value;
-        StateHasChanged();
+        Follow();
+        if(!IsHeld) StateHasChanged();
     }
 
     public string GetPointerCss() {
-        double angle = (Value - 0) * (angleRange - (-angleRange)) / (1 - 0) + (-angleRange);
+        double angle = (shown - 0) * (angleRange - (-angleRange)) / (1 - 0) + (-angleRange);
         return $"transform: rotate({angle}deg)";
     }
 
     public string GetRangeCss() {
-        double angle = (Value - 0) * (angleRange - (-angleRange)) / (1 - 0) + (-angleRange);
+        double angle = (shown - 0) * (angleRange - (-angleRange)) / (1 - 0) + (-angleRange);
         if(RangeFromCenter) {
             if(angle < 0) {
                 angle += 360;
@@ -82,8 +98,17 @@
     }
 
     private async Task HandleMouseEvent() {
+        if(!IsHeld && mouseState is { DeltaX: 0, DeltaY: 0 }) {
+            // Let go without moving: that is not a change, so whatever was done to it meanwhile stands.
+            await InvokeAsync(() => {
+                Follow();
+                StateHasChanged();
+            });
+            return;
+        }
+
         if(Enabled) {
-            double newValue = Value - mouseState.DeltaY / 100.0;
+            double newValue = shown - mouseState.DeltaY / 100.0;
             newValue = Math.Clamp(newValue, 0, 1);
             await InvokeAsync(async () => {
                 await SetValue(newValue);

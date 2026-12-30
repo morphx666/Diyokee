@@ -114,6 +114,7 @@ public sealed partial class Mixer {
             Decks[i].EqProfile = eq;
             Decks[i].SetTempoRange(playback.TempoRange);
         }
+        AnnounceSettings(true);
     }
 
     // ---------------------------------------------------------------- loading
@@ -196,24 +197,49 @@ public sealed partial class Mixer {
         return onAir;
     }
 
-    // ---------------------------------------------------------------- the page
+    // ---------------------------------------------------------------- the pages
 
-    // The page in use, or null. It is needed only for what the mixer cannot answer for itself: which
-    // track is selected, and whose shift key is down.
-    private volatile IConsolePage? page;
-    public IConsolePage? Page => page;
+    // Every page that is open. They all draw the same decks and none is special to them; one is picked
+    // only when the controller asks for what the mixer cannot answer for itself: which track is
+    // selected, and whose shift key is down.
+    private readonly Lock pagesGate = new();
+    private volatile IConsolePage[] pages = [];
 
-    // The page opened last is the one in use. The one before it is told, and lets go.
-    public void Attach(IConsolePage newcomer) {
-        IConsolePage? previous = Interlocked.Exchange(ref page, newcomer);
-        if(previous != null && previous != newcomer) previous.Displaced();
+    public void Attach(IConsolePage page) {
+        lock(pagesGate) pages = [.. pages.Where(p => p != page), page];
     }
 
-    public void Detach(IConsolePage leaving) => Interlocked.CompareExchange(ref page, null, leaving);
+    public void Detach(IConsolePage page) {
+        lock(pagesGate) pages = [.. pages.Where(p => p != page)];
+    }
+
+    // The page the controller works with, or null. The controller is plugged into the computer running
+    // Diyokee, so a page there comes first; then the computer that has been connected longest, and of
+    // several pages on one computer, the one used last.
+    public IConsolePage? MainPage => pages
+        .Where(p => p.IsThere)
+        .OrderBy(p => p.Computer == ConsoleSessions.ThisComputer ? 0 : 1)
+        .ThenBy(p => p.Turn)
+        .ThenByDescending(p => p.LastUsed)
+        .FirstOrDefault();
+
+    // Something kept in the settings that every page shows has changed: true if they were saved from the
+    // dialog, when it can be anything, and false for one of the switches on the console itself.
+    public event Action<bool>? SettingsChanged;
+    public void AnnounceSettings(bool saved) => Deck.Raise(SettingsChanged, saved);
 }
 
-// What the mixer asks of the open page. All of it is called from the controller's thread.
+// What the mixer asks of a page. All of it is called from the controller's thread.
 public interface IConsolePage {
+    // Whether its browser is connected. The server keeps a page for minutes after that ends.
+    bool IsThere { get; }
+
+    // The computer it is on, how long that has been here (ConsoleSessions.TurnOf), and when somebody
+    // last clicked or typed on the page.
+    string Computer { get; }
+    long Turn { get; }
+    long LastUsed { get; }
+
     // Whether what is done on a deck snaps to the beat, which holding shift prevents.
     bool Snap { get; }
 
@@ -224,7 +250,4 @@ public interface IConsolePage {
     void ExpandFolder();
     void Browse(int direction);
     void LoadSelectedFile(Deck deck);
-
-    // Another page has been opened, and this one is no longer the one in use.
-    void Displaced();
 }

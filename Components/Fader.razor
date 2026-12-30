@@ -1,7 +1,7 @@
 ﻿@using Diyokee
 @inject IJSRuntime JS
 
-<MouseSupport OnMouseEvent="@HandleMouseEvent">
+<MouseSupport OnMouseEvent="@HandleMouseEvent" @ref="mouse">
     <div class="fader-container @(Enabled ? "" : "disabled")">
         <div class="name">@((MarkupString)Name)</div>
         <div class="fader @(Orientation == Orientations.Vertical ? "vertical" : "horizontal")" @ref="faderElement">
@@ -55,16 +55,29 @@
     private double gutterOffsetTop = 16;
     private double gutterOffsetBottom = 8;
 
-    // A Value that comes from outside has to take the coloured range with it.
-    protected override void OnParametersSet() => UpdateRange();
+    // What is drawn. Value is where the thing it controls is, and the two differ only while the control
+    // is being held and somebody else moves it too: it stays under the hand, and catches up on release.
+    private double shown = 0.5;
+    private MouseSupport? mouse;
+    private bool IsHeld => mouse?.IsHeld ?? false;
+
+    protected override void OnParametersSet() => Follow();
+
+    private void Follow() {
+        if(!IsHeld) shown = Value;
+        UpdateRange();
+    }
 
     public async Task SetValue(double newValue, bool updateState = false) {
         newValue = Math.Clamp(newValue, 0, 1);
 
-        if(Value == newValue) return;
-        Value = newValue;
+        if(shown == newValue) return;
+        shown = newValue;
         UpdateRange();
-        await ValueChanged.InvokeAsync(newValue);
+        if(Value != newValue) {
+            Value = newValue;
+            await ValueChanged.InvokeAsync(newValue);
+        }
 
         if(updateState) await InvokeAsync(StateHasChanged);
     }
@@ -73,23 +86,23 @@
     public void Show(double value) {
         if(Value == value) return;
         Value = value;
-        UpdateRange();
-        StateHasChanged();
+        Follow();
+        if(!IsHeld) StateHasChanged();
     }
 
     private void UpdateRange() {
-        if(Value >= DefaultValue) {
-            rangeTop = (1 - Value) * faderSize + gutterOffsetTop;
-            rangeHeight = (Value - DefaultValue) * faderSize;
+        if(shown >= DefaultValue) {
+            rangeTop = (1 - shown) * faderSize + gutterOffsetTop;
+            rangeHeight = (shown - DefaultValue) * faderSize;
         } else {
             rangeTop = faderSize / 2 + gutterOffsetTop;
-            rangeHeight = (DefaultValue - Value) * faderSize;
+            rangeHeight = (DefaultValue - shown) * faderSize;
         }
     }
 
     private string GetKnobCss() {
         string prop = Orientation == Orientations.Vertical ? "top" : "left";
-        return $"{prop}: calc(10px + 100% - {gutterOffsetTop + gutterOffsetBottom}px - (100% - {gutterOffsetTop + gutterOffsetBottom}px) * {Value})";
+        return $"{prop}: calc(10px + 100% - {gutterOffsetTop + gutterOffsetBottom}px - (100% - {gutterOffsetTop + gutterOffsetBottom}px) * {shown})";
     }
 
     private string GetRangeCss() {
@@ -99,6 +112,15 @@
     }
 
     private async Task HandleMouseEvent() {
+        if(!IsHeld && mouseState is { DeltaX: 0, DeltaY: 0 }) {
+            // Let go without moving: that is not a change, so whatever was done to it meanwhile stands.
+            await InvokeAsync(() => {
+                Follow();
+                StateHasChanged();
+            });
+            return;
+        }
+
         if(Enabled) {
             double newValue = default;
             if(mouseState.X >= 0) {
@@ -106,7 +128,7 @@
                                     ? 1.0 - (mouseState.Y - gutterOffsetTop - gutterOffsetBottom - faderBounds!.Y) / faderSize
                                     : 1.0 - (mouseState.X - gutterOffsetTop - faderBounds!.X) / faderSize;
             } else {
-                newValue = Value + mouseState.DeltaY / 20.0 * (Orientation == Orientations.Vertical ? -1 : 1);
+                newValue = shown + mouseState.DeltaY / 20.0 * (Orientation == Orientations.Vertical ? -1 : 1);
             }
             newValue = Math.Clamp(newValue, 0, 1);
             await InvokeAsync(async () => {

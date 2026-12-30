@@ -35,6 +35,16 @@ public static class ImportedTracks {
     // The setting can be typed by hand; half a path would end up beside the program.
     public static string Folder => Path.IsPathFullyQualified(Program.Settings.ImportFolder) ? Program.Settings.ImportFolder : DefaultFolder;
 
+    // Gives that folder a tab like any other the user adds, unless it has one. True if it did not.
+    private static readonly Lock adding = new();
+    public static bool AddProvider() {
+        lock(adding) {
+            if(Program.Settings.MediaProviders.Any(p => p.Type == "local" && SameFolder(p.RootDirectory ?? "", Folder))) return false;
+            Program.Settings.MediaProviders.Add(new() { Name = FolderName, RootDirectory = Folder });
+            return true;
+        }
+    }
+
     // Where files dropped on a folder of a local media provider go; with no provider, Folder. Null if
     // it is not there, or not inside the provider's own: the names come from the browser.
     public static string? Destination(string provider, string relativePath) {

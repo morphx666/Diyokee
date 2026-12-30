@@ -321,15 +321,8 @@
 
     // These arrive on the deck's own threads, MIDI's, or this circuit's.
 
-    // One render at a time: a controller's knob sends far more changes than there are frames.
-    private int renderQueued;
-    private void HandleChanged() {
-        if(Interlocked.Exchange(ref renderQueued, 1) == 1) return;
-        _ = InvokeAsync(() => {
-            Volatile.Write(ref renderQueued, 0);     // before the render, so a change during it gets its own
-            StateHasChanged();
-        });
-    }
+    private Paced render = null!;
+    private void HandleChanged() => render.Ask();
 
     private void HandleLevels(double real, double heard, int beat) => vuMeter?.SetLevel(real, heard, beat);
 
@@ -373,6 +366,7 @@
 
         ownsDeck = Deck == null;
         Deck ??= new Deck(Settings, MinimalMode, Metronome);
+        render = new(InvokeAsync, StateHasChanged);
         Connection.Lost += LetGo;
         Deck.Changed += HandleChanged;
         Deck.Ticked += HandleTick;

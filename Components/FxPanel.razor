@@ -151,8 +151,7 @@
     }
 
     private void SetPattern(int[] pattern) {
-        S.ChopperPattern = pattern;
-        Fx.Chopper.Pattern = pattern;
+        Deck?.SetChopperPattern(pattern);
     }
 
     private void ApplyPreset(ChangeEventArgs e) {
@@ -173,7 +172,7 @@
 
     // ---------------------------------------------------------------- refresh
 
-    // Switches and knobs moved from a MIDI controller arrive through the deck, not through this
+    // What a MIDI controller or another page does arrives through the deck, not through this
     // panel. A knob's Value parameter is re-read on every render, so re-rendering is all it takes.
     private Deck? subscribed;
 
@@ -184,7 +183,8 @@
         if(subscribed != null) subscribed.FxChanged += OnFxChanged;
     }
 
-    private void OnFxChanged() => _ = InvokeAsync(StateHasChanged);
+    private Paced render = null!;
+    private void OnFxChanged() => render.Ask();
 
     // The chopper's running step is lit in the grid. It moves on the audio thread, so it is polled:
     // a re-render only when it has actually moved, which at 120 BPM is twice a second.
@@ -192,6 +192,7 @@
     private int shownStep = -1;
 
     protected override void OnInitialized() {
+        render = new(InvokeAsync, StateHasChanged);
         _ = WatchChopper();
     }
 

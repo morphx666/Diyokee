@@ -455,6 +455,9 @@
         return base.OnParametersSetAsync();
     }
 
+    // For what the list shows that is kept in the settings. Its parameters alone do not draw it again.
+    public Task Redraw() => InvokeAsync(StateHasChanged);
+
     #region MidiSupport
     public void SelectUp() {
         if(files.Count == 0) return;

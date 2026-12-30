@@ -9,16 +9,20 @@ namespace Diyokee;
 // for MaxComputers of them. A computer that is refused never gets as far as a page: Guard answers it
 // before Blazor sees the request.
 //
+// The computer running Diyokee may always join, and so may the first one while nobody is there, or a
+// Diyokee with no screen of its own could never be opened. Anybody else waits until somebody already in
+// answers for them.
+//
 // The address says which computer is asking, not who is sitting at it. It keeps a home network's
 // other devices from landing on the decks; it is not a lock.
 public sealed class ConsoleSessions {
-    public const int MaxComputers = 1;
+    public const int MaxComputers = 2;
 
     // How long a place is kept for a computer with nothing connected: between its page and that
     // page's connection, and through a reload.
     public static readonly TimeSpan Grace = TimeSpan.FromSeconds(5);
 
-    public enum Verdicts { Welcome, Full, Outside, NeedsIPv4 }
+    public enum Verdicts { Welcome, Waiting, Refused, Full, Outside, NeedsIPv4 }
 
     // Every address of the computer Diyokee runs on, so it is one user whether it connects as
     // localhost or by its network address.
@@ -27,10 +31,19 @@ public sealed class ConsoleSessions {
     private sealed class Place {
         public int Connections;
         public DateTimeOffset LastSeen;
+        public long Turn;               // lower for whoever has been here longer
     }
 
     private readonly Lock gate = new();
     private readonly Dictionary<string, Place> places = [];
+    private long turns;
+
+    // Who has been let in or turned away, until Diyokee is restarted. Having been in counts as let in:
+    // whoever was here first must not have to ask the guest after losing the network for a moment.
+    private readonly Dictionary<string, bool> answers = [];
+
+    // Who is waiting for an answer, and when each last said so.
+    private readonly Dictionary<string, DateTimeOffset> asking = [];
     private readonly TimeProvider clock;
     private readonly Func<IReadOnlyList<UnicastIPAddressInformation>> ownAddresses;
 
@@ -43,27 +56,88 @@ public sealed class ConsoleSessions {
     public Verdicts Enter(IPAddress? remote, IPAddress? local, out string who) {
         (Verdicts verdict, who) = Identify(remote, local);
         if(verdict != Verdicts.Welcome) return verdict;
-        return TakePlace(who, 0) ? Verdicts.Welcome : Verdicts.Full;
+        return TakePlace(who, 0);
     }
 
-    // Held for as long as a tab's connection lasts. Null if there is no room.
-    public IDisposable? Connect(string who) => TakePlace(who, 1) ? new Connection(this, who) : null;
+    // Held for as long as a tab's connection lasts. Null if it may not come in.
+    public IDisposable? Connect(string who) => TakePlace(who, 1) == Verdicts.Welcome ? new Connection(this, who) : null;
 
-    private bool TakePlace(string who, int connections) {
+    private Verdicts TakePlace(string who, int connections) {
         lock(gate) {
-            DateTimeOffset now = clock.GetUtcNow();
-            foreach(string gone in places.Where(p => p.Value.Connections == 0 && now - p.Value.LastSeen >= Grace).Select(p => p.Key).ToList()) {
-                places.Remove(gone);
-            }
+            DateTimeOffset now = Tidy();
 
             if(!places.TryGetValue(who, out Place? place)) {
-                if(places.Count >= MaxComputers) return false;
-                places[who] = place = new();
+                bool answered = answers.TryGetValue(who, out bool allowed);
+                if(answered && !allowed) return Verdicts.Refused;
+                if(places.Count >= MaxComputers) return Verdicts.Full;
+                if(!answered && who != ThisComputer && places.Count > 0) return Verdicts.Waiting;
+                places[who] = place = new() { Turn = ++turns };
+                answers[who] = true;
             }
+            asking.Remove(who);
             place.Connections += connections;
             place.LastSeen = now;
-            return true;
+            return Verdicts.Welcome;
         }
+    }
+
+    // Forgets whoever has left. The gate must be held.
+    private DateTimeOffset Tidy() {
+        DateTimeOffset now = clock.GetUtcNow();
+        foreach(string gone in places.Where(p => p.Value.Connections == 0 && now - p.Value.LastSeen >= Grace).Select(p => p.Key).ToList()) {
+            places.Remove(gone);
+        }
+        foreach(string gone in asking.Where(a => now - a.Value >= Grace).Select(a => a.Key).ToList()) asking.Remove(gone);
+        return now;
+    }
+
+    // ---------------------------------------------------------------- letting somebody in
+
+    // The computers that have a place, longest here first, and those waiting to be let in.
+    public (string[] Here, string[] Asking) Now() {
+        lock(gate) {
+            Tidy();
+            return ([.. places.OrderBy(p => p.Value.Turn).Select(p => p.Key)], [.. asking.Keys.Order()]);
+        }
+    }
+
+    public void Answer(string who, bool allow) {
+        lock(gate) {
+            if(places.ContainsKey(who)) return;         // already in, by somebody else's answer
+            answers[who] = allow;
+            asking.Remove(who);
+        }
+    }
+
+    // Where a computer stands among those here: the lowest has been here longest.
+    public long TurnOf(string who) {
+        lock(gate) return places.TryGetValue(who, out Place? place) ? place.Turn : long.MaxValue;
+    }
+
+    // Held open by the page of a computer that is waiting, so that closing it withdraws the request.
+    // Answered as soon as there is something to say, and now and then regardless, or a server that is
+    // closing would wait for it.
+    private const string JoinRoute = "/join";
+    private static readonly TimeSpan AskAgain = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(15);
+
+    private async Task WaitForAnswer(HttpContext context, string who) {
+        long start = Environment.TickCount64;
+        Verdicts verdict = Verdicts.Waiting;
+        try {
+            while(verdict == Verdicts.Waiting && Environment.TickCount64 - start < LongestWait.TotalMilliseconds) {
+                lock(gate) asking[who] = clock.GetUtcNow();
+                await Task.Delay(AskAgain, context.RequestAborted);
+                verdict = TakePlace(who, 0);
+            }
+        } catch(OperationCanceledException) {
+            lock(gate) asking.Remove(who);
+            return;
+        }
+        if(verdict != Verdicts.Waiting) {
+            lock(gate) asking.Remove(who);
+        }
+        context.Response.StatusCode = verdict == Verdicts.Waiting ? StatusCodes.Status202Accepted : StatusCodes.Status200OK;
     }
 
     private sealed class Connection(ConsoleSessions sessions, string who) : IDisposable {
@@ -162,18 +236,29 @@ public sealed class ConsoleSessions {
 
     // ---------------------------------------------------------------- the door
 
+    // Which computer a request came from, left on it for the page that is about to be made.
+    public const string ComputerItem = "Diyokee.Computer";
+
     // Middleware, in front of the page, of Blazor's own connection and of the tracks a page sends, so
     // a computer that is not welcome gets no console and one that reconnects is asked again.
     public async Task Guard(HttpContext context, RequestDelegate next) {
         bool blazor = context.Request.Path.StartsWithSegments("/_blazor");
         bool import = context.Request.Path.StartsWithSegments(ImportedTracks.Route);
-        if(!blazor && !import && context.Request.Path != "/") {
+        bool join = context.Request.Path == JoinRoute;
+        if(!blazor && !import && !join && context.Request.Path != "/") {
             await next(context);
             return;
         }
 
         ConnectionInfo connection = context.Connection;
         Verdicts verdict = Enter(connection.RemoteIpAddress, connection.LocalIpAddress, out string who);
+        context.Items[ComputerItem] = who;
+
+        if(join) {
+            context.Response.Headers.CacheControl = "no-store";
+            if(verdict == Verdicts.Waiting) await WaitForAnswer(context, who);
+            return;                 // anything else is told by the page, which is asked for again
+        }
 
         if(verdict == Verdicts.Welcome) {
             // The request that carries the circuit lasts as long as the tab is connected. All of Blazor's
@@ -200,13 +285,31 @@ public sealed class ConsoleSessions {
 
         context.Response.ContentType = "text/html; charset=utf-8";
         await context.Response.WriteAsync(verdict switch {
-            Verdicts.Full => Page("Diyokee is already in use by another computer", "Close it there first.", true),
+            Verdicts.Waiting => Page("Waiting to be let in", "Somebody already using Diyokee has to allow it.", false, WaitScript),
+            Verdicts.Refused => Page("You were not let in", "This is remembered until Diyokee is restarted.", false),
+            Verdicts.Full => Page("Diyokee is already in use by two computers", "Close it on one of them first.", true),
             Verdicts.NeedsIPv4 => Page("Please use the other kind of address", "Open Diyokee by its IPv4 address, the one that looks like 192.168.1.20.", false),
             _ => Page("Diyokee can only be used from its own network", "", false)
         });
     }
 
-    private static string Page(string title, string detail, bool tryAgain) => $$"""
+    // Asks, and asks again if nobody has answered yet; then loads whatever the answer leads to.
+    private const string WaitScript = $$"""
+        <script>
+            (async () => {
+                for(;;) {
+                    try {
+                        const answer = await fetch("{{JoinRoute}}", { cache: "no-store" });
+                        if(answer.status !== 202) return location.reload();
+                    } catch {
+                        await new Promise(r => setTimeout(r, 2000));
+                    }
+                }
+            })();
+        </script>
+        """;
+
+    private static string Page(string title, string detail, bool tryAgain, string script = "") => $$"""
         <!DOCTYPE html>
         <html lang="en">
         <head>
@@ -226,6 +329,7 @@ public sealed class ConsoleSessions {
             <h1>{{title}}</h1>
             <p>{{detail}}</p>
             {{(tryAgain ? "<a href=\"/\">Try again</a>" : "")}}
+            {{script}}
         </body>
         </html>
         """;
@@ -235,6 +339,9 @@ public sealed class ConsoleSessions {
 // that in case the browser comes back, and whatever was being held on a deck must not wait that long.
 public sealed class ConsoleConnection : CircuitHandler {
     public event Action? Lost;
+
+    // The computer its browser is on, as ConsoleSessions knows it. Set by Routes.
+    public string Computer { get; set; } = "";
 
     private volatile bool isUp;
     public bool IsUp => isUp;

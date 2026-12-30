@@ -23,6 +23,7 @@ internal class Program {
 
     // The decks. Made once BASS is up, and there for as long as the application runs.
     public static Mixer Mixer = null!;
+    public static readonly ConsoleSessions Consoles = new();
 
     public static TrackLibrary Library = null!;
 
@@ -98,7 +99,7 @@ internal class Program {
             app.UseExceptionHandler("/Error", createScopeForErrors: true);
         }
 
-        app.Use(new ConsoleSessions().Guard);
+        app.Use(Consoles.Guard);
         app.UseAntiforgery();
         app.MapStaticAssets();
         app.MapPost(ImportedTracks.Route, ImportedTracks.Handle);

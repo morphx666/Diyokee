@@ -120,7 +120,7 @@ public sealed partial class Mixer {
 
     private void Act(string propertyName, string section, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent) {
         if(Volatile.Read(ref learning) > 0) return;
-        IConsolePage? console = page;
+        IConsolePage? console = MainPage;
 
         bool snap = console?.Snap ?? true;
 

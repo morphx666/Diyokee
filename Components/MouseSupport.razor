@@ -1,4 +1,6 @@
 ﻿@inject IJSRuntime JS
+@inject ConsoleConnection Connection
+@implements IDisposable
 
 <div
     style="display: contents"
@@ -24,8 +26,17 @@
     private MouseState mouseState { get; set; } = default!;
     private MouseState lastMouseState = new();
 
+    // From the press until the button comes up. While it is, a control follows the hand on it and not
+    // what somebody else is doing to the same one. Already false for the event of the release itself.
+    public bool IsHeld { get; private set; }
+
+    protected override void OnInitialized() => Connection.Lost += LetGo;
+    public void Dispose() => Connection.Lost -= LetGo;
+    private void LetGo() => IsHeld = false;         // the release will never be heard of
+
     private async Task HandleMouseDown(MouseEventArgs e) {
         if(e.Button != 0) return; // Only handle left button, for now
+        IsHeld = true;
         lastMouseState.X = e.ClientX;
         lastMouseState.Y = e.ClientY;
         lastMouseState.ButtonsDown = e.Button;
@@ -56,6 +67,7 @@
         mouseState.DeltaY = mouseState.Y - lastMouseState.Y;
         mouseState.DeltaTime = lastMouseState.Timestamp > 0 ? timestamp - lastMouseState.Timestamp : 0;
 
+        if(button == -1) IsHeld = false;
         await OnMouseEvent.InvokeAsync(mouseState);
 
         lastMouseState.X = mouseState.X;
