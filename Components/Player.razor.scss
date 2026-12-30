@@ -37,12 +37,12 @@
     &[data-drag]::before {
         content: "";
         inset: 0;
-        border: 2px dashed var(--panel-background-color-light-light);
+        border: 1px dashed var(--panel-background-color-light-light);
     }
 
     &[data-drag="over"]::before {
-        border: 2px solid var(--primary-light);
-        background-color: color-mix(in srgb, var(--primary) 25%, transparent);
+        border: 1px solid color-mix(in srgb, var(--primary-light) 60%, transparent);
+        background-color: color-mix(in srgb, var(--primary) 8%, transparent);
     }
 
     &[data-drag="over"]::after {
@@ -50,17 +50,17 @@
         left: 50%;
         top: 50%;
         transform: translate(-50%, -50%);
-        padding: 0.5rem 1rem;
+        padding: 0.4rem 0.8rem;
         white-space: nowrap;
-        font-size: 1.2rem;
+        font-size: 1rem;
         color: #fff;
         background-color: var(--panel-background-color-dark-dark);
-        border: 1px solid var(--primary-light);
+        border: 1px solid color-mix(in srgb, var(--primary-light) 60%, transparent);
     }
 
     &[data-drop="locked"][data-drag]::before {
         border-color: var(--secondary);
-        background-color: color-mix(in srgb, var(--black) 40%, transparent);
+        background-color: color-mix(in srgb, var(--black) 25%, transparent);
     }
 
     &[data-drop="locked"][data-drag="over"]::after {

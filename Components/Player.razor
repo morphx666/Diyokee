@@ -116,7 +116,7 @@
                     <div class="loop-size-container">
                         @foreach(var size in Deck.LoopSizes) {
                             <div class="button @(Deck.LoopSize == size.Beats ? "selected" : "")"
-                                 @onclick="() => Deck.SetLoopSize(size.Beats, Snap)">
+                                 @onclick="() => PickLoopSize(size.Beats)">
                                 @size.Label
                             </div>
                         }
@@ -307,6 +307,11 @@
         if(e.Button != 0 || !syncHeld) return;
         syncHeld = false;
         Deck.ResetTempo();
+    }
+
+    // The size that is already picked switches the loop on and off, as the Loop button does.
+    private void PickLoopSize(double beats) {
+        if(Deck.LoopSize == beats) Deck.ToggleLoop(Snap); else Deck.SetLoopSize(beats, Snap);
     }
 
     private void ToggleSendToMonitor(MouseEventArgs e) {
