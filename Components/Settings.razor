@@ -1070,7 +1070,7 @@
     private string? copiedStreamUrl;
 
     // Resolved once per dialog: it walks the network adapters.
-    private readonly string? networkHost = FindNetworkHost();
+    private readonly string? networkHost = LocalNetwork.FindHost();
 
     private string StreamStatusText => StreamEncoder.State switch
     {
@@ -1128,30 +1128,6 @@
         string kept = new((mount ?? "").Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '/').ToArray());
         kept = kept.Trim('/');
         return kept.Length == 0 ? "stream" : kept;
-    }
-
-    // The address another device on the LAN reaches this computer at: the IPv4 address of the first
-    // adapter that is up and has a gateway, which leaves out loopback and the virtual switches that
-    // have no route out. Null when there is none - the stream is then only reachable from here.
-    private static string? FindNetworkHost()
-    {
-        try
-        {
-            return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
-                .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
-                         && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
-                .Select(n => n.GetIPProperties())
-                .Where(p => p.GatewayAddresses.Any(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
-                                                     && !g.Address.Equals(System.Net.IPAddress.Any)))
-                .SelectMany(p => p.UnicastAddresses)
-                .Select(a => a.Address)
-                .FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !System.Net.IPAddress.IsLoopback(a))
-                ?.ToString();
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     private async Task CopyStreamUrl(string url)

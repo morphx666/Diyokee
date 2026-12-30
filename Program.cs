@@ -119,12 +119,14 @@ internal class Program {
             autoStart = false;
 #endif
 
-            string line = new('—', 57 + Settings.WebHostUrl.Length);
+            string url = LocalNetwork.Reachable(Settings.WebHostUrl);
+            string line = new('—', 48);
             Logger.LogInformation(
                 $"""
 
                 {line}
-                You may now open your browser and navigate to: {Settings.WebHostUrl}
+                You may now open your browser and navigate to:
+                {url}
                 {line}
 
             """);

@@ -10,7 +10,7 @@ The controls are the usual ones. What is worth knowing:
 - The music does not depend on the page: reload it, or close it and come back, and the decks are as you left them - still playing.
 - Load a track by dragging it onto a player or selecting it and clicking <img src="https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/wwwroot/images/readme/eject.svg" width="12">, or with `Shift+Ctrl+A` / `Shift+Ctrl+B`. `Shift+Ctrl+S` opens Settings.
 - Drag audio files from your computer onto a deck to load them, or onto a local folder to add them to it.
-- Open Diyokee on a second computer on your network to mix together: once you press Allow, you both control the same decks.
+- Open Diyokee on a second computer on your network to mix together, at the address it prints when it starts: once you press Allow, you both control the same decks.
 - **Holding `Shift` suppresses beat snapping** wherever it would otherwise apply - setting the cue, jumping, dragging the playhead.
 - Faders and knobs take the scroll wheel as well as click and drag.
 - The EQ can use the frequencies of popular mixing consoles: pick one under Settings > Playback > Equalizer Profile.
@@ -25,6 +25,7 @@ The controls are the usual ones. What is worth knowing:
   - **Edit** - drag any beat line onto the audio it belongs on. Hover a beat and click **+** to pin it as a reference; nothing before a reference can move.
   - **Auto** - measures the track and corrects the grid for you, including the BPM if that was the error. It leaves the track alone when it cannot follow it.
   - **Reset** - undo every grid change.
+  - Changing the downbeat moves the whole grid with it, and changing the BPM never changes how fast the track plays. To correct the BPM of a track that already has markers, prefer **Reset** and then **Auto**.
 - The **FX** button above the decks opens each deck's effects: reverb, delay, flanger and a beat chopper. Closed, the row is just their on/off switches.
   - Delay and flanger times are in beats, and follow the track's grid and the tempo fader.
   - Switching the delay or reverb off, or stopping the deck, lets the tail ring out rather than cutting it.
