@@ -46,8 +46,8 @@ public sealed class ScratchEngine : IDisposable {
     // deck on the device - so one stalled track silenced both. Plan section 7, risk 3.
     //
     // The two windows never add up to the whole ring, which is what makes the reader safe without
-    // locking: the tail is only ever dragged up to HistoryFrames behind the playhead, so the
-    // producer cannot overwrite what is being played even if it is working from a stale reading
+    // locking: what gives way to new frames is always the history furthest behind the playhead, so
+    // the producer cannot overwrite what is being played even if it is working from a stale reading
     // of where the playhead is.
     // Frame counts, calibrated at 44.1kHz. Lookahead has to exceed what one callback can consume
     // at MaxScratchSpeed (ChunkFrames * 32 = 131072) or a single callback could outrun the ring.
@@ -78,7 +78,8 @@ public sealed class ScratchEngine : IDisposable {
     //      256       -27.0dB    36x    18x     9x     9x   <- chosen
     //      512       -77.8dB    36x    18x     9x     5x
     //
-    // Lower it first if a Pi ever struggles.
+    // A Raspberry Pi 4 measures 16x, 8.2x, 4.2x, 2.1x and 2.1x realtime at 2x, 4x, 8x, 16x and 32x
+    // with 256: enough for both decks at once. Lower it first if slower hardware ever struggles.
     //
     // SincTapsPerSide sets how SHARP the cutoff is, where MaxKernelTaps sets how deep the far
     // stopband gets. At 8 the transition band measures -27.9dB, taken on a 6600Hz tone at 4x
@@ -932,7 +933,8 @@ public sealed class ScratchEngine : IDisposable {
             // A window biased along the direction of travel is right for playback and wrong for a
             // scratch, where the direction reverses several times a second: each reversal would
             // throw away one side and re-fetch the other. While the platter is held it is
-            // symmetric, so a stroke crossing back and forth costs nothing after the first pass.
+            // symmetric, and what it has already fetched is kept as it moves (see the end of this),
+            // so a stroke crossing back and forth costs nothing after the first pass.
             bool scratching = state != State.Idle;
             bool forward = Volatile.Read(ref velocity) >= 0;
             long ahead = scratching ? ScratchWindow : forward ? LookaheadFrames : HistoryFrames;
@@ -970,7 +972,15 @@ public sealed class ScratchEngine : IDisposable {
                 return true;
             }
 
-            if(ringHead < wantHead && DecodeChunk()) return true;
+            if(ringHead < wantHead) {
+                // History kept during a scratch can be most of the ring. Let go of what the frames
+                // about to be decoded will land on BEFORE they do, or the tail would go on claiming
+                // audio that has been overwritten.
+                long room = Math.Min(wantHead - MaxResident, ringHead);
+                if(ringTail < room) Volatile.Write(ref ringTail, room);
+
+                if(DecodeChunk()) return true;
+            }
 
             // Below the tail the playhead itself is missing, so this is not optional history and
             // runs whatever the state. Above it, history is only worth fetching while the platter
@@ -978,8 +988,12 @@ public sealed class ScratchEngine : IDisposable {
             // every seek would decode a second of audio per scrub tick that nothing looks at.
             if(here < ringTail) return Backfill(Math.Min(wantTail, here - EdgeMargin));
 
+            // Let go of history we have run past - but not under a hand, which is about to come back
+            // for it. The window moves with the playhead, so trimming to it dropped the far end of
+            // every stroke on the way forward and decoded it again on the way back: about a second
+            // of audio per stroke at 8x, and over dropbox:// a fresh request each time.
             if(wantTail > ringTail) {
-                Volatile.Write(ref ringTail, wantTail);    // let go of history we have run past
+                if(!scratching) Volatile.Write(ref ringTail, wantTail);
                 return false;
             }
             return scratching && here - ringTail < behind && Backfill(wantTail);

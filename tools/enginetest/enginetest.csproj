@@ -26,17 +26,30 @@
   </ItemGroup>
 
   <!--
-    Native BASS, picked the same way Classes/Runtime.cs picks it for the app. Only the 64-bit
-    builds are covered - add an x86 or arm condition here if the harness ever needs to run on one.
+    Native BASS, picked the same way Classes/Runtime.cs picks it for the app: for the runtime being
+    published for (-r linux-arm64 for a Raspberry Pi 4), or for this machine if none was given.
   -->
-  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+  <PropertyGroup>
+    <BassFor>$(RuntimeIdentifier)</BassFor>
+    <BassFor Condition="'$(BassFor)' == ''">$(NETCoreSdkRuntimeIdentifier)</BassFor>
+  </PropertyGroup>
+  <ItemGroup Condition="$(BassFor.StartsWith('win'))">
     <Content Include="..\..\bass\windows\x64\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+  <ItemGroup Condition="'$(BassFor)' == 'linux-x64'">
     <Content Include="..\..\bass\linux\x64\*.so" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+  <ItemGroup Condition="'$(BassFor)' == 'linux-arm64'">
+    <Content Include="..\..\bass\arm\aarch64\*.so" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BassFor)' == 'linux-arm'">
+    <Content Include="..\..\bass\arm\hardfp\*.so" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BassFor)' == 'osx-arm64'">
     <Content Include="..\..\bass\mac\arm64\*.dylib" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BassFor)' == 'osx-x64'">
+    <Content Include="..\..\bass\mac\x64\*.dylib" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
