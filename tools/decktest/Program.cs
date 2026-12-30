@@ -4,6 +4,7 @@ using System.Net.NetworkInformation;
 using System.Net.WebSockets;
 using Diyokee;
 using Diyokee.Data;
+using Diyokee.MediaProviders;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -439,6 +440,25 @@ internal static class DeckTest {
             Check("a track that runs out is Stopped", Until(() => deck.State == DeckStates.Stopped, 5000));
             Thread.Sleep(100);
             Near("at its end", deck.PositionSeconds, 3, 0.1);
+        }
+
+        // Running out opens the track again, which over dropbox:// can fail. This name has no path, which
+        // Dropbox's own library throws at without going near the network.
+        DropboxConnection.GetOrCreate("decktest", "no token");
+        using(Deck deck = NewDeck()) {
+            DFile leaving = (DFile)brief.Clone();
+            deck.Load(leaving);
+            leaving.Filename = "dropbox://decktest";
+            deck.Play(false);
+            Check("a track that runs out and cannot be opened again is Failed", Until(() => deck.State == DeckStates.Failed, 6000) && deck.FailureReason.Contains("Dropbox"), $"{deck.State} {deck.FailureReason}");
+
+            int ticks = 0;
+            deck.Ticked += () => ticks++;
+            deck.Load(brief);
+            Thread.Sleep(300);
+            Check("the deck goes on being watched", ticks > 3, $"{ticks} ticks");
+            deck.Play(false);
+            Check("and the next track plays to its end", deck.IsPlaying && Until(() => deck.State == DeckStates.Stopped, 6000), $"{deck.State}");
         }
 
         // Running out rebuilds the chain, which must come back sounding the way it was set.

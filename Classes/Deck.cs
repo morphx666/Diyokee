@@ -1026,15 +1026,7 @@ public sealed class Deck : IDisposable {
 
         if(File == null) return;
 
-        // Opening a track over dropbox:// asks a web server first, and that throws when it fails.
-        (BASSError Error, string Message) r;
-        try {
-            r = CreateStreams();
-        } catch(Exception ex) {
-            r = (BASSError.BASS_ERROR_UNKNOWN, masterHandle == 0 ? nameof(masterHandle) : "");
-            Program.Logger.LogError(ex, "Could not open a track");
-        }
-        if(r.Error != BASSError.BASS_OK) Program.Logger.LogError($"Error creating stream ({r.Message}): {r.Error}");
+        string failure = OpenTrack();
 
         trackGain = Math.Pow(10, (File.HasReplayGain ? File.ReplayGain : -2) / 20.0);
         ApplyTrackVolume(trackVolume);
@@ -1043,12 +1035,7 @@ public sealed class Deck : IDisposable {
         ApplyControls();
         if(Loop.Enabled) ToggleLoop(true);
 
-        if(r.Error is BASSError.BASS_OK or BASSError.BASS_ERROR_NOCHAN) {
-            SetState(DeckStates.Stopped);
-        } else {
-            FailureReason = DescribeFailure(r.Error, r.Message);
-            SetState(DeckStates.Failed);
-        }
+        if(failure == "") SetState(DeckStates.Stopped); else Fail(failure);
 
         // Unpacking the waveform and building the grid takes long enough to be worth keeping off
         // the caller's thread, which is a browser's.
@@ -1063,6 +1050,27 @@ public sealed class Deck : IDisposable {
             // The BPM, the key and the waveform are only known now, after the state above was set.
             Raise(Changed);
         });
+    }
+
+    // Builds the chain and returns why it could not, or nothing. Opening a track over dropbox:// asks a
+    // web server first, and that throws when it fails - which must not reach MonitorPlayback's loop.
+    private string OpenTrack() {
+        (BASSError Error, string Message) r;
+        try {
+            r = CreateStreams();
+        } catch(Exception ex) {
+            r = (BASSError.BASS_ERROR_UNKNOWN, masterHandle == 0 ? nameof(masterHandle) : "");
+            Program.Logger.LogError(ex, "Could not open a track");
+        }
+        if(r.Error == BASSError.BASS_OK) return "";
+
+        Program.Logger.LogError($"Error creating stream ({r.Message}): {r.Error}");
+        return r.Error == BASSError.BASS_ERROR_NOCHAN ? "" : DescribeFailure(r.Error, r.Message);
+    }
+
+    private void Fail(string reason) {
+        FailureReason = reason;
+        SetState(DeckStates.Failed);
     }
 
     private string DescribeFailure(BASSError error, string stage) {
@@ -2150,9 +2158,9 @@ public sealed class Deck : IDisposable {
                 // gone for the length of a rebuild, which reads here exactly like a track that has
                 // run out - and this branch would tear the whole chain down and rebuild it.
                 Stop(false);
-                CreateStreams();
+                string failure = OpenTrack();
                 ApplyControls();
-                SeekSeconds(LengthSeconds);
+                if(failure == "") SeekSeconds(LengthSeconds); else Fail(failure);
             } else if(Interlocked.Read(ref overviewDrag) == NotDragging) {
                 // Paused, but a cue, a jump or a beat snap still moves the playhead - so without
                 // this the buttons looked dead even though the engine had moved. Speed 0: a
