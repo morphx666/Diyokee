@@ -272,11 +272,6 @@
     private KeyTools keyTools = new();
     private KeyTools.Notations selectedNotation = Program.Settings.KeyNotation;
 
-    private int lastHrValue;
-    private int lastMinValue;
-    private int lastSecValue;
-    private int lastMsValue;
-
     [Parameter]
     public EventCallback OnClose { get; set; } = default!;
 
@@ -298,6 +293,8 @@
             // A different track: nothing the last one's automatic run did applies to it.
             bpmBeforeAuto = null;
             gridMessage = "";
+            lastValidBPM = 0;
+            downbeatBeforeDrag = edit.DownbeatAt;
         }
     }
 
@@ -341,6 +338,13 @@
     // the grid tooling's to revert.
     private float? bpmBeforeAuto;
 
+    // The downbeat as the track came with it or as last set from the field and its buttons. Dragging
+    // the downbeat's line moves the real one, and Reset has to be able to put that back.
+    private double downbeatBeforeDrag = -1;
+
+    // See BeatGrid.SetBPM.
+    private float lastValidBPM;
+
     private bool HasCustomGrid => edit?.BeatGridMarkers.Count > 0 || bpmBeforeAuto != null;
 
     private string GridSummary {
@@ -361,6 +365,7 @@
         if(!HasCustomGrid || player == null) return;
 
         edit.BeatGridMarkers.Clear();
+        edit.DownbeatAt = downbeatBeforeDrag;
 
         if(bpmBeforeAuto != null) {
             edit.BPM = bpmBeforeAuto.Value;
@@ -420,6 +425,7 @@
 
         // Saved, so this IS the track's BPM now - there is no longer a previous one to go back to.
         bpmBeforeAuto = null;
+        downbeatBeforeDrag = edit.DownbeatAt;
         gridMessage = "";
 
         Close();
@@ -433,50 +439,49 @@
         OnClose.InvokeAsync();
     }
 
+    // Every change to the downbeat other than dragging its line comes through here.
+    private void SetDownbeat(double seconds) {
+        BeatGrid.SetDownbeat(edit, seconds);
+        downbeatBeforeDrag = edit.DownbeatAt;
+        player!.Deck.RefreshBeatGrid();
+    }
+
     private int DownbeatAtHours {
         get => int.Parse(DFile.FormatTime(edit.DownbeatAt, true).Split(':')[0]);
         set {
-            if(lastHrValue == value) return;
-            lastHrValue = value;
-            edit.DownbeatAt = DFile.ParseTime(value, DownbeatAtMinutes, DownbeatAtSeconds, DownbeatAtMilliSeconds);
-            player!.Deck.SetParameters();
+            if(DownbeatAtHours == value) return;
+            SetDownbeat(DFile.ParseTime(value, DownbeatAtMinutes, DownbeatAtSeconds, DownbeatAtMilliSeconds));
         }
     }
 
     private int DownbeatAtMinutes {
         get => int.Parse(DFile.FormatTime(edit.DownbeatAt, true).Split(':')[1]);
         set {
-            if(lastMinValue == value) return;
-            lastMinValue = value;
-            edit.DownbeatAt = DFile.ParseTime(DownbeatAtHours, value, DownbeatAtSeconds, DownbeatAtMilliSeconds);
-            player!.Deck.SetParameters();
+            if(DownbeatAtMinutes == value) return;
+            SetDownbeat(DFile.ParseTime(DownbeatAtHours, value, DownbeatAtSeconds, DownbeatAtMilliSeconds));
         }
     }
 
     private int DownbeatAtSeconds {
         get => int.Parse(DFile.FormatTime(edit.DownbeatAt, true).Split(':')[2].Split('.')[0]);
         set {
-            if(lastSecValue == value) return;
-            lastSecValue = value;
-            edit.DownbeatAt = DFile.ParseTime(DownbeatAtHours, DownbeatAtMinutes, value, DownbeatAtMilliSeconds);
-            player!.Deck.SetParameters();
+            if(DownbeatAtSeconds == value) return;
+            SetDownbeat(DFile.ParseTime(DownbeatAtHours, DownbeatAtMinutes, value, DownbeatAtMilliSeconds));
         }
     }
 
     private int DownbeatAtMilliSeconds {
         get => int.Parse(DFile.FormatTime(edit.DownbeatAt, true).Split(':')[2].Split('.')[1]);
         set {
-            if(lastMsValue == value) return;
-            lastMsValue = value;
-            edit.DownbeatAt = DFile.ParseTime(DownbeatAtHours, DownbeatAtMinutes, DownbeatAtSeconds, value);
-            player!.Deck.SetParameters();
+            if(DownbeatAtMilliSeconds == value) return;
+            SetDownbeat(DFile.ParseTime(DownbeatAtHours, DownbeatAtMinutes, DownbeatAtSeconds, value));
         }
     }
 
     private float BPM {
         get => edit.BPM;
         set {
-            edit.BPM = value;
+            BeatGrid.SetBPM(edit, value, ref lastValidBPM);
             player!.Deck.SetParameters();
         }
     }
@@ -487,7 +492,8 @@
     }
 
     private async void ReCalcDownbeat() {
-        edit.DownbeatAt = TrackLibrary.CalcDownbeat(edit);
+        double found = TrackLibrary.CalcDownbeat(edit);
+        if(found >= 0) SetDownbeat(found);
         await InvokeAsync(StateHasChanged);
     }
 
@@ -505,8 +511,7 @@
     }
 
     private void ReSetDownbeat() {
-        edit.DownbeatAt = player!.Deck.WaveformHeadToSeconds(player.Deck.PlaybackHead);
-        player!.Deck.SetParameters();
+        SetDownbeat(player!.Deck.WaveformHeadToSeconds(player.Deck.PlaybackHead));
     }
 
     private async void BpmMultiply(double factor) {
@@ -529,11 +534,6 @@
 
     protected override void OnAfterRender(bool firstRender) {
         if(firstRender) {
-            lastHrValue = -1;
-            lastMinValue = -1;
-            lastSecValue = -1;
-            lastMsValue = -1;
-
             Task.Run(async () => {
                 CacheDbContext? cache = await CacheDbContextFactory.CreateDbContextAsync();
                 genres = cache.Files.Select(f => f.Genre).Where(f => f != "").Distinct().OrderBy(f => f).ToList();

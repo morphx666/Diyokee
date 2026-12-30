@@ -42,6 +42,7 @@ internal static class GridTest {
         CuePointsSurvive();
         OnsetDetection();
         AutomaticGridding();
+        FieldEdits();
 
         Console.WriteLine(failures == 0
             ? "\nAll checks passed."
@@ -1105,6 +1106,74 @@ internal static class GridTest {
 
     static DFile Track(double bpm, double downbeat, double duration)
         => new() { BPM = (float)bpm, DownbeatAt = downbeat, Duration = duration };
+
+    // The Downbeat and BPM fields on a track that already has markers, where the beats come from the
+    // markers and changing the field alone moved nothing, or changed the playback speed.
+    static void FieldEdits() {
+        Console.WriteLine("\n[20] Editing the BPM and downbeat of a gridded track");
+
+        static DFile Gridded() {
+            var file = Track(120, 1.0, 60);
+            file.BeatGridMarkers = Anchors((1.0, 120.0), (21.0, 121.0));
+            for(int i = 0; i < file.BeatGridMarkers.Count; i++) file.BeatGridMarkers[i].IsDownbeat = i == 0;
+            return file;
+        }
+        static double Rate(DFile file, double at) => BeatGrid.FromFile(file, 1).PlaybackRateAt(at);
+
+        // Downbeat.
+        var d = Gridded();
+        double[] before = BeatsFrom(d, 1.0);
+        BeatGrid.SetDownbeat(d, 1.2);
+        double[] after = BeatsFrom(d, 1.2);
+        Report(Near(d.DownbeatAt, 1.2) && Near(d.BeatGridMarkers[0].Position, 1.2), "setting the downbeat moves its marker");
+        Report(before.Zip(after).All(x => Near(x.Second - x.First, 0.2, 1e-9)), "...and every beat after it by the same amount");
+        Report(Near(d.BeatGridMarkers[0].BPM, 120) && Near(d.BeatGridMarkers[1].BPM, 121), "...at the tempos they had");
+
+        var stale = Gridded();
+        stale.DownbeatAt = 0.7;
+        BeatGrid.SetDownbeat(stale, 1.5);
+        Report(Near(stale.BeatGridMarkers[0].Position, 1.5), "a downbeat saved out of step with its marker is put right");
+
+        var none = Gridded();
+        BeatGrid.SetDownbeat(none, -1);
+        Report(Near(none.BeatGridMarkers[0].Position, 1.0), "having no downbeat does not drag the markers anywhere");
+
+        var plain = Track(120, 1.0, 60);
+        BeatGrid.SetDownbeat(plain, 1.2);
+        Report(plain.DownbeatAt == 1.2 && plain.BeatGridMarkers.Count == 0, "a track with no markers does not gain any");
+
+        // Dragging the downbeat, and beats that are not it.
+        var g = Gridded();
+        var drag = BeatGrid.FromFile(g, 1).BeginBeatDrag(g.BeatGridMarkers, 1.0);
+        BeatGrid.ApplyBeatDrag(g, drag, 1.1);
+        Report(Near(g.BeatGridMarkers[0].Position, 1.1) && Near(g.DownbeatAt, 1.1), "dragging the downbeat takes DownbeatAt with it");
+
+        drag = BeatGrid.FromFile(g, 1).BeginBeatDrag(g.BeatGridMarkers, 21.0);
+        BeatGrid.ApplyBeatDrag(g, drag, 21.2);
+        Report(Near(g.BeatGridMarkers[1].Position, 21.2) && Near(g.DownbeatAt, 1.1), "...and dragging another beat does not");
+
+        var intro = Gridded();
+        BeatGrid.Insert(intro.BeatGridMarkers, 0.5, 120, false, isReference: true);
+        drag = BeatGrid.FromFile(intro, 1).BeginBeatDrag(intro.BeatGridMarkers, 0.5);
+        BeatGrid.ApplyBeatDrag(intro, drag, 0.45);
+        Report(Near(intro.DownbeatAt, 1.0), "...even when it is a pin in the intro, ahead of the downbeat");
+
+        // BPM.
+        foreach(float bpm in new[] { 240f, 60f, 125f }) {
+            var b = Gridded();
+            double early = Rate(b, 10), late = Rate(b, 30);
+            float last = 0;
+            BeatGrid.SetBPM(b, bpm, ref last);
+            Report(b.BPM == bpm && Near(Rate(b, 10), early, 1e-9) && Near(Rate(b, 30), late, 1e-9),
+                   $"changing the BPM from 120 to {bpm} leaves the playback speed alone");
+        }
+
+        var typed = Gridded();
+        float valid = 0;
+        foreach(float bpm in new[] { 0f, 1f, 12f, 125f, 0f, 120f }) BeatGrid.SetBPM(typed, bpm, ref valid);
+        Report(Near(typed.BeatGridMarkers[0].BPM, 120, 1e-9) && Near(typed.BeatGridMarkers[1].BPM, 121, 1e-9),
+               "clearing the field and retyping the BPM restores the tempos");
+    }
 
     static void AutomaticGridding() {
         Console.WriteLine("\n[19] Automatic gridding");

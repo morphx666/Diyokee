@@ -295,6 +295,21 @@ public sealed class BeatGrid {
         if(drag.IsValid) ApplyBend(anchors, drag.Bend, position);
     }
 
+    // The same drag on a track, which also keeps DownbeatAt on the downbeat marker when that is the
+    // one being dragged. The two describe the same beat, and snapping to the downbeat on load,
+    // the Downbeat field and automatic gridding all read DownbeatAt.
+    public static void ApplyBeatDrag(DFile file, BeatDrag drag, double position) {
+        ApplyBeatDrag(file.BeatGridMarkers, drag, position);
+        if(!drag.IsValid || drag.Index >= file.BeatGridMarkers.Count) return;
+
+        DFile.BeatGridMarker? downbeat = DownbeatMarker(file);
+        if(ReferenceEquals(downbeat, file.BeatGridMarkers[drag.Index])) file.DownbeatAt = downbeat!.Position;
+    }
+
+    // Not simply the first marker: a beat in the intro can be pinned too, and sits before it.
+    private static DFile.BeatGridMarker? DownbeatMarker(DFile file)
+        => file.BeatGridMarkers.FirstOrDefault(m => m.IsDownbeat);
+
     // Called when a drag finishes. Removes ONLY the anchor that this drag created, and only if it
     // turned out to say nothing - a tempo matching the segment before it is not a tempo change.
     // That way a press that moves nothing, or a drag taken back to where it started, leaves no
@@ -330,6 +345,36 @@ public sealed class BeatGrid {
 
         Insert(anchors, beatSeconds, TempoAt(beatSeconds), false, isReference: true);
         return true;
+    }
+
+    // Sets the track's downbeat and takes the whole grid with it. Once a track has markers the
+    // beats come from them, so changing DownbeatAt alone would move nothing.
+    //
+    // Measured from the marker rather than from the old DownbeatAt, so a track saved while the two
+    // disagreed is put right by the next edit instead of keeping the difference.
+    public static void SetDownbeat(DFile file, double position) {
+        double from = DownbeatMarker(file)?.Position ?? file.DownbeatAt;
+        file.DownbeatAt = position;
+
+        // Negative means "no downbeat", which is not somewhere to move the markers to.
+        if(from >= 0 && position >= 0) ShiftAll(file.BeatGridMarkers, position - from);
+    }
+
+    // Sets the track's BPM and scales every marker's tempo by the same ratio. The warp is the
+    // nominal BPM over the marker's, so changing the nominal alone would change how fast the track
+    // plays: x2 would play it at double speed.
+    //
+    // `lastValid` is the caller's, and remembers the last usable BPM across a field being cleared
+    // to be retyped, which arrives as 0 and leaves no ratio to scale by.
+    public static void SetBPM(DFile file, float bpm, ref float lastValid) {
+        if(file.BPM > 0) lastValid = file.BPM;
+        file.BPM = bpm;
+
+        if(!(bpm > 0) || !(lastValid > 0) || !float.IsFinite(bpm)) return;
+
+        double ratio = (double)bpm / lastValid;
+        foreach(DFile.BeatGridMarker m in file.BeatGridMarkers) m.BPM *= ratio;
+        lastValid = bpm;
     }
 
     // Every anchor moves by the same amount, tempos untouched. "The whole track is 18 ms early."

@@ -603,11 +603,10 @@
     }
 
     private async Task DragAnchor() {
-        var anchors = Deck.File?.BeatGridMarkers;
-        if(anchors == null || draggingAnchor < 0) return;
+        if(Deck.File == null || draggingAnchor < 0) return;
 
         draggedBeat = PointerSeconds();
-        BeatGrid.ApplyBeatDrag(anchors, activeDrag, draggedBeat);
+        BeatGrid.ApplyBeatDrag(Deck.File, activeDrag, draggedBeat);
         Deck.RefreshBeatGrid();
     }
 
