@@ -28,7 +28,7 @@ The controls are the usual ones. What is worth knowing:
   - The chopper's grid has a column per step: light the beat that step should play, or none for silence. **Pattern** has presets to start from.
   - Double-click a knob to reset it.
   ![image](https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/site/img/fx.webp)
-- Settings > Audio > Stream serves the master output on a port of its own. Open its address in a browser for a page with a player and the track, or both tracks during a mix; media players use the same address followed by the mount point (`/stream`).
+- Settings > Audio > Stream, off by default, serves the master output on a port of its own. Open its address in a browser for a page with a player and the track, or both tracks during a mix; media players use the same address followed by the mount point (`/stream`).
 - MIDI controllers are configured under Settings > MIDI: pick the device, then build a profile for it.
   - Click a control's cell and move or press it on the controller to learn it; hover a learned cell and click its **×** to clear it.
   - Deck actions have a column per deck. Search, or show only what is **Unmapped**, to work through a new controller.

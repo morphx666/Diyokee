@@ -51,7 +51,7 @@ namespace Diyokee {
         }
 
         public class EncoderOptions {
-            [JsonProperty("enabled")] public bool Enabled { get; set; } = true;
+            [JsonProperty("enabled")] public bool Enabled { get; set; } = false;
             [JsonProperty("port")] public int Port { get; set; } = 2132;
             [JsonProperty("url")] public string Url { get; set; } = "stream";
             [JsonProperty("bitrate")] public int Bitrate { get; set; } = 320;
