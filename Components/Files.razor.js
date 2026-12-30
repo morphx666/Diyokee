@@ -9,7 +9,9 @@
 const dragType = "application/x-diyokee-track";
 const decks = () => document.querySelectorAll("[data-drop]");
 
-let dragging = false;
+// Asked of the drag itself on every event rather than remembered from its start: a flag that was
+// cleared too early left the deck refusing a track that was plainly being dragged over it.
+const isTrack = e => e.dataTransfer?.types.includes(dragType) ?? false;
 
 // data-drag on a deck: "ready" while a track is in the air, "over" when it is above that deck.
 function mark(over) {
@@ -20,8 +22,17 @@ function mark(over) {
 }
 
 function finish() {
-    dragging = false;
+    clearTimeout(starting);
+    window.removeEventListener("pointermove", finishIfReleased);
     decks().forEach(deck => delete deck.dataset.drag);
+}
+
+// dragend goes to the row, so it never comes if the list was filled again meanwhile. The pointer
+// moving with no button down also means that it is over. With the button still down it means
+// nothing: the browser goes on sending moves for a moment after a drag has begun.
+let starting = 0;
+function finishIfReleased(e) {
+    if(e.buttons === 0) finish();
 }
 
 // What follows the pointer: the track, rather than whichever cell was grabbed.
@@ -41,20 +52,16 @@ window.addEventListener("dragstart", e => {
     const row = e.target.closest?.(".file-row");
     if(!row) return;
 
-    dragging = true;
-    e.dataTransfer.setData(dragType, "");
+    e.dataTransfer.setData(dragType, "track");
     e.dataTransfer.effectAllowed = "copy";
     setDragImage(e, row);
     // Not yet: Chrome may cancel a drag whose page changes inside dragstart.
-    setTimeout(() => dragging && mark(null));
-
-    // dragend goes to the row, so it never comes if the list was filled again meanwhile. No pointer
-    // events are sent during a drag, so the next one also means that it is over.
-    window.addEventListener("pointermove", finish, { once: true });
+    starting = setTimeout(() => mark(null));
+    window.addEventListener("pointermove", finishIfReleased);
 });
 
-window.addEventListener("dragover", e => {
-    if(dragging) {
+function over(e) {
+    if(isTrack(e)) {
         const deck = e.target.closest?.("[data-drop]") ?? null;
         mark(deck);
         if(deck?.dataset.drop === "open") {
@@ -65,18 +72,22 @@ window.addEventListener("dragover", e => {
         e.preventDefault();
         e.dataTransfer.dropEffect = "none";
     }
-});
+}
+
+// Both: a browser may go by either to decide whether the place under the pointer takes a drop.
+window.addEventListener("dragenter", over);
+window.addEventListener("dragover", over);
 
 window.addEventListener("dragleave", e => {
-    if(dragging && !e.relatedTarget) mark(null);    // out of the window
+    if(isTrack(e) && !e.relatedTarget) mark(null);    // out of the window
 });
 
 // Capturing, to get here before Blazor does.
 window.addEventListener("drop", e => {
     // The browser opens a file dropped on a page, in place of the page: the console would be gone,
     // and the music with it.
-    if(dragging || hasFiles(e)) e.preventDefault();
-    if(!dragging) e.stopImmediatePropagation();
+    if(isTrack(e) || hasFiles(e)) e.preventDefault();
+    if(!isTrack(e)) e.stopImmediatePropagation();
     finish();
 }, true);
 
