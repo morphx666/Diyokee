@@ -147,10 +147,31 @@ code{font-family:var(--mono);font-size:.9em;background:#2a2b31;padding:.1em .4em
 .dl .arch{color:var(--mute);font-size:14.5px}
 .dl .get{margin-top:12px;display:flex;align-items:center;gap:8px;color:var(--b);font-weight:650;font-size:14.5px}
 .dl .get svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-.notes{display:grid;gap:22px;margin-top:clamp(32px,4vw,44px);color:var(--mute);font-size:15.5px}
-@media(min-width:900px){.notes{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px}}
-.notes h3{color:var(--ink);margin-bottom:8px;font-size:16.5px}
-.notes ul{margin:0;padding-left:20px;display:grid;gap:4px}
+.mac{display:grid;gap:clamp(32px,5vw,64px);margin-top:clamp(44px,5vw,64px);padding-top:clamp(32px,4vw,44px);border-top:1px solid var(--line);scroll-margin-top:72px}
+@media(min-width:960px){.mac{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
+.mac .txt,.mac .side{display:grid;gap:22px}
+.mac .txt>p{color:var(--mute)}
+.mac .step strong{color:var(--ink);font-weight:650}
+kbd{font-family:var(--mono);font-size:.85em;padding:.1em .5em;border-radius:5px;border:1px solid #45464e;border-bottom-width:2px;color:var(--ink);white-space:nowrap}
+.chip{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;padding:0;border:0}
+.chip legend{padding:0;margin-bottom:10px;font-weight:650}
+.chip label{position:relative;cursor:pointer}
+.chip input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+.chip span{display:block;padding:7px 16px;border-radius:9px;border:1px solid #45464e;color:var(--mute);font-size:14.5px;font-weight:600}
+.chip input:checked+span{border-color:var(--b);color:var(--ink);background:rgb(53 192 194 / .14)}
+.chip input:focus-visible+span{outline:2px solid var(--b);outline-offset:3px}
+.term{border-radius:12px;overflow:hidden;border:1px solid #3a3b42;background:#0b0c0d;box-shadow:0 20px 50px rgb(0 0 0 / .35)}
+.term .bar{display:flex;align-items:center;gap:7px;padding:10px 14px;background:#2a2b31;color:var(--mute);font-size:13px}
+.term .bar i{width:11px;height:11px;border-radius:50%;background:#ff5f57}
+.term .bar i:nth-child(2){background:#febc2e}
+.term .bar i:nth-child(3){background:#28c840}
+.term .bar span{margin-left:8px}
+.term .lines{padding:16px 18px 18px;display:grid;gap:8px;font:14.5px/1.5 var(--mono);overflow-wrap:anywhere}
+.term .cmd{padding-left:2ch;text-indent:-2ch}
+.term .cmd::before{content:"% ";color:var(--b);white-space:pre}
+.term .out{color:#8b8c96;font-size:13px}
+.mac .ticks{font-size:15.5px}
+.wip{margin-top:clamp(32px,4vw,44px);color:var(--mute);font-size:15.5px}
 
 /* open source */
 .oss{background:linear-gradient(90deg,var(--a-deep),var(--b-deep));color:#fff}
@@ -365,7 +386,7 @@ footer a:hover{color:var(--ink)}
         <h3 class="start-h">Up and running in three steps</h3>
         <div class="steps">
           <div class="step"><b>1</b><h3>Download</h3><p>Grab the zip for your platform below and unzip it anywhere.</p></div>
-          <div class="step"><b>2</b><h3>Run</h3><p>Start <code>Diyokee-server</code>. On a Mac, run <code>./pre-run.sh</code> once first.</p></div>
+          <div class="step"><b>2</b><h3>Run</h3><p>Start <code>Diyokee-server</code>. On a Mac, follow the <a href="#mac">first-time setup</a> instead.</p></div>
           <div class="step"><b>3</b><h3>Open</h3><p>Point a browser at <code>http://localhost:5001</code> and load a track onto each deck.</p></div>
         </div>
       </div>
@@ -395,18 +416,40 @@ footer a:hover{color:var(--ink)}
       <a href="https://xfx.net/ftp/diyokee-releases/diyokee-linux-x64.zip"><span class="os">Linux</span><span class="arch">x64</span><span class="get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download zip</span></a>
       <a href="https://xfx.net/ftp/diyokee-releases/diyokee-linux-arm64.zip"><span class="os">Linux</span><span class="arch">Arm64, including Raspberry Pi</span><span class="get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download zip</span></a>
     </div>
-    <div class="notes">
-      <div>
-        <h3>On a Mac</h3>
-        <p>Open Terminal in the unzipped folder (usually <code>~/Downloads/diyokee-osx-arm64</code>, or <code>diyokee-osx-x64</code> on an Intel Mac), run <code>./pre-run.sh</code>, then start <code>Diyokee-server</code> from Finder or with <code>./Diyokee-server</code>.</p>
+    <div class="mac" id="mac">
+      <div class="txt">
+        <h3 class="start-h">First time on a Mac</h3>
+        <p>macOS blocks apps it doesn't recognise, so Diyokee needs a one-time setup. It takes about a minute.</p>
+        <div class="steps">
+          <div class="step"><b>1</b><h3>Unzip the download</h3><p>Double-click the zip in your Downloads folder. Safari may have already done this for you.</p></div>
+          <div class="step"><b>2</b><h3>Open Terminal</h3><p>Press <kbd>⌘</kbd> <kbd>Space</kbd>, type <strong>Terminal</strong> and press <kbd>Return</kbd>.</p></div>
+          <div class="step"><b>3</b><h3>Enter the three commands</h3><p>They follow each <code>%</code> in the example, which you don't type yourself. Press <kbd>Return</kbd> after each one. The grey line is just Diyokee's reply.</p></div>
+          <div class="step"><b>4</b><h3>Open the console</h3><p>Go to <code>http://localhost:5001</code> in your browser. Keep the Terminal window open while you play.</p></div>
+        </div>
       </div>
-      <div>
-        <h3>Good to know</h3>
-        <ul>
-          <li>Diyokee is a work in progress. The full list is in <a href="https://github.com/morphx666/Diyokee/blob/master/KNOWN-ISSUES.md">known issues</a>.</li>
+      <div class="side">
+        <fieldset class="chip">
+          <legend>Which Mac do you have?</legend>
+          <label><input type="radio" name="chip" value="arm64" checked><span>Apple silicon</span></label>
+          <label><input type="radio" name="chip" value="x64"><span>Intel</span></label>
+        </fieldset>
+        <div class="term">
+          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>Terminal</span></div>
+          <div class="lines">
+            <p class="cmd">cd ~/Downloads/diyokee-osx-<span id="mac-arch">arm64</span></p>
+            <p class="cmd">./pre-run.sh</p>
+            <p class="out">You may now start Diyokee by typing ./Diyokee-server [RETURN]</p>
+            <p class="cmd">./Diyokee-server</p>
+          </div>
+        </div>
+        <ul class="ticks">
+          <li><strong>Not sure which Mac?</strong> Open the Apple menu and choose About This Mac. “Chip” means Apple silicon; “Processor” means Intel.</li>
+          <li><strong>Folder somewhere else?</strong> Type <code>cd</code> and a space, drag the folder onto the Terminal window, and press Return.</li>
+          <li><strong>Next time,</strong> just double-click <code>Diyokee-server</code> in the folder. Repeat the setup only when you download a new version.</li>
         </ul>
       </div>
     </div>
+    <p class="wip">Diyokee is a work in progress. See the <a href="https://github.com/morphx666/Diyokee/blob/master/KNOWN-ISSUES.md">known issues</a> for what's missing or not working yet.</p>
   </div>
 </section>
 
@@ -440,6 +483,16 @@ footer a:hover{color:var(--ink)}
 </footer>
 
 <script>
+{
+  // The Mac setup's folder name follows the chip picked. Set on load too, because browsers restore
+  // the choice on a reload.
+  const chips = document.querySelectorAll('input[name=chip]');
+  const show = () => {
+    document.getElementById('mac-arch').textContent = document.querySelector('input[name=chip]:checked').value;
+  };
+  chips.forEach(c => c.addEventListener('change', show));
+  addEventListener('pageshow', show);
+}
 {
   // The overview waveform strip: deck A on the left, deck B on the right, like the console.
   const cv = document.getElementById('wave');
