@@ -408,10 +408,25 @@ internal static class DeckTest {
             missing.Filename = Path.Combine(AppContext.BaseDirectory, "not-there.wav");
             deck.Load(missing);
             Check("a file that is not there is Failed", deck.State == DeckStates.Failed);
+            Check("and says so", deck.FailureReason.Contains("not there"), deck.FailureReason);
             deck.Play(false);
             Check("and does not play", deck.State == DeckStates.Failed);
             deck.Load(track);
             Check("the next one loads all the same", deck.State == DeckStates.Stopped);
+            Check("and nothing is said any more", deck.FailureReason == "", deck.FailureReason);
+
+            DFile junk = (DFile)track.Clone();
+            junk.Filename = Path.Combine(AppContext.BaseDirectory, "junk.mp3");
+            File.WriteAllText(junk.Filename, "this is not music");
+            deck.Load(junk);
+            Check("a file that is not music is Failed, for another reason", deck.State == DeckStates.Failed && deck.FailureReason.Contains("cannot play"), deck.FailureReason);
+
+            deck.Load(track);
+            DFile remote = (DFile)track.Clone();
+            remote.Filename = "dropbox://nobody/track.mp3";
+            deck.Load(remote);
+            Check("nor does a Dropbox account that is not connected pass for a loaded track", deck.State == DeckStates.Failed && deck.FailureReason.Contains("Dropbox"), deck.FailureReason);
+            deck.Load(track);
 
             int heard = 0;
             deck.Ticked += () => throw new InvalidOperationException("a page that has gone");

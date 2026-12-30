@@ -154,6 +154,7 @@
     }
 
     .waveform {
+        position: relative;
         display: flex;
         flex-direction: row;
         gap: 1px;
@@ -166,6 +167,33 @@
 
         &.reverse {
             flex-direction: row-reverse;
+        }
+
+        // Over the waveform, which has nothing to show. Stays until another track is loaded.
+        .load-failed {
+            position: absolute;
+            pointer-events: none;
+            z-index: 8;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            width: max-content;
+            max-width: 90%;
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            padding: 0.5rem 1rem;
+            text-align: center;
+            border: 1px solid var(--secondary-light);
+
+            span:first-child {
+                font-size: 1.1rem;
+                color: #fff;
+
+                i {
+                    color: var(--secondary-light);
+                }
+            }
         }
 
         ::deep .vumeter-container {

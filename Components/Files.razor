@@ -350,7 +350,7 @@
         if(!file.IsValid) return "Diyokee cannot play this file";
 
         if(await Program.Mixer.Load(reservation, file)) return null;
-        return reservation.Deck.State == DeckStates.Failed ? "The track could not be opened" : "Not loaded: the deck is in use";
+        return reservation.Deck.State == DeckStates.Failed ? "The track could not be loaded" : "Not loaded: the deck is in use";
     }
 
     [JSInvokable]

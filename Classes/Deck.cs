@@ -13,7 +13,7 @@ namespace Diyokee;
 //
 //   Empty          no track has been asked for yet
 //   Loading        a track was asked for and its streams are being built
-//   Failed         they could not be built; the log says why
+//   Failed         they could not be built; FailureReason says why
 //   Stopped        loaded and not running (paused is the same thing)
 //   WaitingForSync play was pressed, and it starts on the other deck's next matching beat
 //   Playing
@@ -218,7 +218,11 @@ public sealed class Deck : IDisposable {
     // no audio callback or platter event takes it.
     private readonly Lock controls = new();
 
+    // Why the deck is Failed, in words for whoever is looking at it. Empty in every other state.
+    public string FailureReason { get; private set; } = "";
+
     private void SetState(DeckStates value) {
+        if(value != DeckStates.Failed) FailureReason = "";
         if(state == value) return;
         state = value;
         Raise(Changed);
@@ -1022,11 +1026,15 @@ public sealed class Deck : IDisposable {
 
         if(File == null) return;
 
-        var r = CreateStreams();
-        if(r.Error != BASSError.BASS_OK) {
-            // TODO: Do something so the user knows the file cannot be played
-            Program.Logger.LogError($"Error creating stream ({r.Message}): {r.Error}");
+        // Opening a track over dropbox:// asks a web server first, and that throws when it fails.
+        (BASSError Error, string Message) r;
+        try {
+            r = CreateStreams();
+        } catch(Exception ex) {
+            r = (BASSError.BASS_ERROR_UNKNOWN, masterHandle == 0 ? nameof(masterHandle) : "");
+            Program.Logger.LogError(ex, "Could not open a track");
         }
+        if(r.Error != BASSError.BASS_OK) Program.Logger.LogError($"Error creating stream ({r.Message}): {r.Error}");
 
         trackGain = Math.Pow(10, (File.HasReplayGain ? File.ReplayGain : -2) / 20.0);
         ApplyTrackVolume(trackVolume);
@@ -1035,7 +1043,12 @@ public sealed class Deck : IDisposable {
         ApplyControls();
         if(Loop.Enabled) ToggleLoop(true);
 
-        SetState(r.Error is BASSError.BASS_OK or BASSError.BASS_ERROR_NOCHAN ? DeckStates.Stopped : DeckStates.Failed);
+        if(r.Error is BASSError.BASS_OK or BASSError.BASS_ERROR_NOCHAN) {
+            SetState(DeckStates.Stopped);
+        } else {
+            FailureReason = DescribeFailure(r.Error, r.Message);
+            SetState(DeckStates.Failed);
+        }
 
         // Unpacking the waveform and building the grid takes long enough to be worth keeping off
         // the caller's thread, which is a browser's.
@@ -1050,6 +1063,16 @@ public sealed class Deck : IDisposable {
             // The BPM, the key and the waveform are only known now, after the state above was set.
             Raise(Changed);
         });
+    }
+
+    private string DescribeFailure(BASSError error, string stage) {
+        if(stage != nameof(masterHandle)) return "The audio could not be set up";      // the track itself opened
+
+        string filename = File?.Filename ?? "";
+        bool remote = BassStreamFactory.IsRemote(filename);
+        if(!remote && !System.IO.File.Exists(filename)) return "The file is not there any more";
+        if(error is BASSError.BASS_ERROR_FILEFORM or BASSError.BASS_ERROR_CODEC) return "The file is damaged, or of a kind Diyokee cannot play";
+        return remote ? "It could not be read from Dropbox" : "The file could not be opened";
     }
 
     // Puts every control onto a chain that has just been built, which starts out with none of them.
@@ -1073,6 +1096,8 @@ public sealed class Deck : IDisposable {
                                                                         | BASSFlag.BASS_SAMPLE_FLOAT
                                                                         | (Program.Settings.Playback.EnablePrescan ? BASSFlag.BASS_STREAM_PRESCAN : BASSFlag.BASS_DEFAULT));
         bassErrorCode = Bass.BASS_ErrorGetCode();
+        // A Dropbox account that is not connected gives no handle without BASS having been asked, so no error.
+        if(masterHandle == 0 && bassErrorCode == BASSError.BASS_OK) bassErrorCode = BASSError.BASS_ERROR_UNKNOWN;
         if(masterHandle == 0 || bassErrorCode != BASSError.BASS_OK) return (bassErrorCode, nameof(masterHandle));
 
         BASS_CHANNELINFO channelInfo = Bass.BASS_ChannelGetInfo(masterHandle);
