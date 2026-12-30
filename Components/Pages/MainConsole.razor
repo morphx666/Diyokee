@@ -28,14 +28,14 @@
            instead of squeezing the decks. *@
         <div class="fx-row @(Program.Settings.Playback.FxPanelExpanded ? "expanded" : "")" @ref="fxRow">
             <div class="fx-deck">
-                <FxPanel Player="player1" Expanded="Program.Settings.Playback.FxPanelExpanded" />
+                <FxPanel Deck="player1?.Deck" Expanded="Program.Settings.Playback.FxPanelExpanded" />
             </div>
             <div class="fx-toggle" title="Show or hide the effects" @onclick="ToggleFxPanel">
                 <span>FX</span>
                 <i class="fa-solid @(Program.Settings.Playback.FxPanelExpanded ? "fa-chevron-up" : "fa-chevron-down")"></i>
             </div>
             <div class="fx-deck">
-                <FxPanel Player="player2" Expanded="Program.Settings.Playback.FxPanelExpanded" />
+                <FxPanel Deck="player2?.Deck" Expanded="Program.Settings.Playback.FxPanelExpanded" />
             </div>
         </div>
 
@@ -45,6 +45,7 @@
                     Settings="Program.Settings.Playback.Players[0]"
                     File="@player1File"
                     RequestedFileCue="() => LoadSelectedFile(player1)"
+                    FileDropped="() => LoadFile(player1, filesComponent?.TakeDraggedFile())"
                     OtherPlayer="@player2"
                     @ref="player1" />
             </div>
@@ -59,6 +60,7 @@
                     Settings="Program.Settings.Playback.Players[1]"
                     File="@player2File"
                     RequestedFileCue="() => LoadSelectedFile(player2)"
+                    FileDropped="() => LoadFile(player2, filesComponent?.TakeDraggedFile())"
                     OtherPlayer="@player1"
                     @ref="player2" />
             </div>
@@ -67,8 +69,8 @@
         @if(Program.Settings.Playback.BeatmatchingDisplay) {
             <div class="beatmatching">
                 <BeatMatching
-                Player1="player1"
-                Player2="player2"
+                Deck1="player1?.Deck"
+                Deck2="player2?.Deck"
                 />
             </div>
         }
@@ -132,6 +134,7 @@
                 Provider="@selectedMediaProvider"
                 RelativePath="@selectedFolder"
                 SelectedFileChanged="SelectedFileChanged"
+                FileAnalyzed="UpdateLoadedFile"
                 @ref="filesComponent" />
         </div>
 
@@ -179,13 +182,15 @@
 
     private Dictionary<string, string> cssVariables = [];
 
-    private void LoadSelectedFile(Player? player) {
-        if(player!.IsPlaying && Program.Settings.Playback.LockOnPlay) return;
+    private void LoadSelectedFile(Player? player) => LoadFile(player, selectedFile);
+
+    private void LoadFile(Player? player, DFile? file) {
+        if(file == null || player == null || player.Deck.IsPlaying && Program.Settings.Playback.LockOnPlay) return;
 
         if(player == player1) {
-            player1File = selectedFile;
+            player1File = file;
         } else if(player == player2) {
-            player2File = selectedFile;
+            player2File = file;
         }
         shouldRender = true;
     }
@@ -206,18 +211,35 @@
         selectedFile = file;
         shouldRender = true;
 
-        if(player1!.File?.Filename == file.Filename) player1File = selectedFile;
-        if(player2!.File?.Filename == file.Filename) player2File = selectedFile;
+        UpdateLoadedFile(file);
+    }
+
+    // The file list makes new objects every time it is filled - saving the settings refills it - so
+    // a loaded track moves over to the list's one, and an edit made through either is seen by both.
+    // Not before it has been analysed, though, nor if that failed: it would blank the deck.
+    private void UpdateLoadedFile(DFile file) {
+        if(file.IsPlaceholder || !file.IsValid) return;
+
+        if(player1?.File?.Filename == file.Filename) {
+            player1File = file;
+            shouldRender = true;
+        }
+        if(player2?.File?.Filename == file.Filename) {
+            player2File = file;
+            shouldRender = true;
+        }
     }
 
     // Shift suppresses beat snapping while it is held. It used to be written only here, so
-    // releasing it without pressing another key left SnapToBeatMarkers off for the rest of the
+    // releasing it without pressing another key left snapping off for the rest of the
     // session; and focus moving into a text field in a dialog meant the release was never seen at
     // all. Both now clear it, and both clear it towards snapping being ON, which is the state a
     // user who is not holding anything expects.
     private void HandleKeyUp(KeyboardEventArgs e) {
         mouseState.ShiftDown = e.ShiftKey;
     }
+
+    private bool Snap => !mouseState.ShiftDown;
 
     private void HandleFocusOut() {
         mouseState.ShiftDown = false;
@@ -228,12 +250,10 @@
         if(e.ShiftKey && e.CtrlKey) {
             switch(e.Code) {
                 case "KeyA":
-                    player1File = selectedFile;
-                    shouldRender = true;
+                    LoadSelectedFile(player1);
                     break;
                 case "KeyB":
-                    player2File = selectedFile;
-                    shouldRender = true;
+                    LoadSelectedFile(player2);
                     break;
                 case "KeyS":
                     await OpenSettingsDialog();
@@ -269,21 +289,21 @@
 
     private void ApplyMonitorVolume(double value) {
         monitorVolume?.SetValue(value);
-        player1?.SetMonitorVolume(value);
-        player2?.SetMonitorVolume(value);
+        player1?.Deck.SetMonitorVolume(value);
+        player2?.Deck.SetMonitorVolume(value);
     }
 
     private void ApplyMonitorMix(double value) {
         monitorMix?.SetValue(value);
-        player1?.SetMonitorMix(value);
-        player2?.SetMonitorMix(value);
+        player1?.Deck.SetMonitorMix(value);
+        player2?.Deck.SetMonitorMix(value);
     }
 
     private void ApplyMainGain(double value) {
         mainGain?.SetValue(value);
         value *= 2; // 0-1 to 0-2 range
-        player1?.SetGain((float)value);
-        player2?.SetGain((float)value);
+        player1?.Deck.SetGain((float)value);
+        player2?.Deck.SetGain((float)value);
     }
 
     private CancellationTokenSource? cancellationTokenSource = null;
@@ -312,8 +332,8 @@
     }
 
     private void ApplyCrossfaderVolume(double value) {
-        player1?.SetCrossFaderVolume(value >= 0.5 ? 1 : 2 * value);
-        player2?.SetCrossFaderVolume(value <= 0.5 ? 1 : 2 * (1 - value));
+        player1?.Deck.SetCrossFaderVolume(value >= 0.5 ? 1 : 2 * value);
+        player2?.Deck.SetCrossFaderVolume(value <= 0.5 ? 1 : 2 * (1 - value));
     }
 
     private void SetMediaProviders() {
@@ -353,11 +373,11 @@
     private async void CloseSettingsDialog(bool update) {
         if(update) {
             EqualizerProfile equalizerProfile = Program.Settings.EqualizerProfiles.FirstOrDefault(p => p.Name == Program.Settings.Playback.EqProfile) ?? Program.Settings.EqualizerProfiles[0];
-            player1!.EqControls.EqProfile = equalizerProfile;
-            player1!.SetTempoRange(Program.Settings.Playback.TempoRange);
+            player1!.Deck.EqProfile = equalizerProfile;
+            player1!.Deck.SetTempoRange(Program.Settings.Playback.TempoRange);
 
-            player2!.EqControls.EqProfile = equalizerProfile;
-            player2!.SetTempoRange(Program.Settings.Playback.TempoRange);
+            player2!.Deck.EqProfile = equalizerProfile;
+            player2!.Deck.SetTempoRange(Program.Settings.Playback.TempoRange);
 
             SetMediaProviders();
 
@@ -377,11 +397,11 @@
 
     protected override void OnInitialized() {
         base.OnInitialized();
-        Player.AudioDevicesChanged += HandleAudioDevicesChanged;
+        Deck.AudioDevicesChanged += HandleAudioDevicesChanged;
     }
 
     public void Dispose() {
-        Player.AudioDevicesChanged -= HandleAudioDevicesChanged;
+        Deck.AudioDevicesChanged -= HandleAudioDevicesChanged;
         Program.MidiTools.OnMidiEvent -= HandleMidiEvent;
     }
 
@@ -398,7 +418,7 @@
         return false;
     }
 
-    private bool IsPlaying => player1!.IsPlaying || player2!.IsPlaying;
+    private bool IsPlaying => player1!.Deck.IsPlaying || player2!.Deck.IsPlaying;
 
     // The handler used to be an anonymous lambda subscribed here and never removed. MidiTools is
     // a process-wide static that outlives any circuit, so every reconnect and every extra browser
@@ -439,50 +459,39 @@
                 : midiEvent.param;
     }
 
-    // The deck mappings the Track Properties preview can honour. It is a MinimalMode player: a
+    // The deck mappings the Track Properties preview can honour. It is a MinimalMode deck: a
     // waveform, a volume fader and the four transport buttons, and nothing else. There is no tempo
-    // fader, no EQ, no filters and no loop panel, and several of the Player methods behind those
-    // missing controls dereference them - UpdateSettings reads EqControls.EqProfile, SetTempo and
-    // SyncBPMToOtherPlayer read faderTempo - so this is a whitelist of what the preview actually
-    // has rather than a filtered copy of the deck switch below. Everything else is dropped, which
-    // is the point: a mapping with nowhere to go here must not fall through to the live deck A.
+    // fader, no EQ, no filters and no loop panel, so this is a whitelist of what the preview
+    // actually has rather than a filtered copy of the deck switch below. Everything else is
+    // dropped, which is the point: a mapping with nowhere to go here must not fall through to the live deck A.
     //
     // Each of these has a visible counterpart in the dialog, so the controller and the screen
     // agree about what just happened.
-    private void HandlePreviewMidiEvent(Player preview, string propertyName, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, int velocity) {
-        // Anything that moves the playhead or lights a button asks the preview to re-render, since
-        // nothing else is going to. The deck cases below get that from MainConsole's own render.
-        void Transport(Action action) {
-            action();
-            _ = preview.Refresh();
-        }
-
-        // Play is passed false throughout: the preview has no OtherPlayer, so there is nothing to
+    private void HandlePreviewMidiEvent(Deck preview, string propertyName, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, int velocity) {
+        // Play is passed false throughout: the preview has no other deck, so there is nothing to
         // drop in on and Play would take the plain path whatever it was handed.
         switch(propertyName) {
             case "PlayPause":
-                if(velocity > 0) Transport(() => preview.Play(false));
+                if(velocity > 0) preview.Play(false);
                 return;
             case "Stop":
-                if(velocity > 0) Transport(() => preview.Stop(false));
+                if(velocity > 0) preview.Stop(false);
                 return;
             case "Cue":
-                Transport(() => {
-                    if(velocity > 0) preview.Play(false); else preview.Stop(true);
-                });
+                if(velocity > 0) preview.Play(false); else preview.Stop(true);
                 return;
             case "SnapToBeatMarker":
-                if(velocity > 0) Transport(preview.SnapToClosestBeatMarker);
+                if(velocity > 0) preview.SnapToClosestBeatMarker(Snap);
                 return;
             case "Volume":
                 double volume = MidiValue(midiEvent) / 127.0;
                 InvokeAsync(() => preview.SetTrackVolume(volume));
                 return;
             case "JogWheelForward":
-                if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) Transport(preview.JogWheelForward);
+                if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) preview.JogWheelForward();
                 return;
             case "JogWheelBackward":
-                if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) Transport(preview.JogWheelBackward);
+                if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) preview.JogWheelBackward();
                 return;
 
             // Off the renderer, exactly as on the deck: the platter is a control path and the
@@ -570,7 +579,7 @@
             // at, and a platter that still moved the real deck A would be acting on something
             // hidden behind it. Deck B is deliberately left alone: it may well be what the room
             // is hearing, and nothing about editing a track's grid says to take it away.
-            if(section == "player0" && filesComponent?.TrackPropertiesPlayer is Player preview) {
+            if(section == "player0" && filesComponent?.PreviewDeck is Deck preview) {
                 HandlePreviewMidiEvent(preview, propertyName, mapping, midiEvent, velocity);
                 return;
             }
@@ -579,6 +588,7 @@
             if(section == "player0") targetPlayer = player1;
             else if(section == "player1") targetPlayer = player2;
             if(targetPlayer == null) return;
+            Deck deck = targetPlayer.Deck;
 
             double value = MidiValue(midiEvent) / 127.0;
 
@@ -592,95 +602,80 @@
 
             switch(propertyName) {
                 case "PlayPause":
-                    if(velocity > 0) targetPlayer.Play(targetPlayer.SnapToBeatMarkers && Program.Settings.Playback.SyncPlayback);
+                    if(velocity > 0) deck.Play(deck.HasBeats && Snap && Program.Settings.Playback.SyncPlayback);
                     return;
                 case "Stop":
-                    if(velocity > 0) targetPlayer.Stop(false);
+                    if(velocity > 0) deck.Stop(false);
                     return;
                 case "Cue":
                     if(velocity > 0) {
-                        targetPlayer.Play(targetPlayer.SnapToBeatMarkers && Program.Settings.Playback.SyncPlayback);
+                        deck.Play(deck.HasBeats && Snap && Program.Settings.Playback.SyncPlayback);
                     } else {
-                        targetPlayer.Stop(true);
+                        deck.Stop(true);
                     }
                     return;
                 case "LoadSelectedFile":
                     PlayerAction(() => {
-                        if(targetPlayer == player1) {
-                            player1File = selectedFile;
-                        } else if(targetPlayer == player2) {
-                            player2File = selectedFile;
-                        }
-                        shouldRender = true;
+                        LoadSelectedFile(targetPlayer);
                         if(!IsPlaying) InvokeAsync(StateHasChanged);
                     });
                     return;
                 case "LoopJumpLockToggle":
-                    PlayerAction(targetPlayer.ToggleLoopJumpSync);
+                    PlayerAction(deck.ToggleLoopJumpSync);
                     return;
                 case "LoopToggle":
-                    PlayerAction(targetPlayer.ToggleLoop);
+                    PlayerAction(() => deck.ToggleLoop(Snap));
                     return;
                 case "LoopSizeIncrease":
-                    PlayerAction(targetPlayer.LoopSizeIncrease);
+                    PlayerAction(() => deck.LoopSizeIncrease(Snap));
                     return;
                 case "LoopSizeDecrease":
-                    PlayerAction(targetPlayer.LoopSizeDecrease);
+                    PlayerAction(() => deck.LoopSizeDecrease(Snap));
                     return;
                 case "JumpSizeIncrease":
-                    PlayerAction(targetPlayer.JumpSizeIncrease);
+                    PlayerAction(() => deck.JumpSizeIncrease(Snap));
                     return;
                 case "JumpSizeDecrease":
-                    PlayerAction(targetPlayer.JumpSizeDecrease);
+                    PlayerAction(() => deck.JumpSizeDecrease(Snap));
                     return;
                 case "JumpForward":
-                    PlayerAction(targetPlayer.JumpForward);
+                    PlayerAction(deck.JumpForward);
                     return;
                 case "JumpBackward":
-                    PlayerAction(targetPlayer.JumpBackward);
+                    PlayerAction(deck.JumpBackward);
                     return;
                 // Held, not pressed: like the on-screen SYNC arrows, the tempo goes back to where
                 // it was when the button is let go, so the release has to get through too.
                 case "TempoUp":
-                    InvokeAsync(() => targetPlayer.TempoNudge(+1, velocity > 0));
+                    InvokeAsync(() => deck.TempoNudge(+1, velocity > 0));
                     return;
                 case "TempoDown":
-                    InvokeAsync(() => targetPlayer.TempoNudge(-1, velocity > 0));
+                    InvokeAsync(() => deck.TempoNudge(-1, velocity > 0));
                     return;
                 case "SnapToBeatMarker":
-                    PlayerAction(targetPlayer.SnapToClosestBeatMarker);
+                    PlayerAction(() => deck.SnapToClosestBeatMarker(Snap));
                     return;
                 case "Volume":
                     double volume = value;
-                    InvokeAsync(() => targetPlayer.SetTrackVolume(volume));
+                    InvokeAsync(() => deck.SetTrackVolume(volume));
                     return;
                 case "EqHi":
-                    InvokeAsync(() => {
-                        targetPlayer.EqControls.ApplyEqHi(value);
-                        targetPlayer.EqControls.UpdateKnobs();
-                    });
+                    InvokeAsync(() => deck.SetEqHi(value));
                     return;
                 case "EqMid":
-                    InvokeAsync(() => {
-                        targetPlayer.EqControls.ApplyEqMid(value);
-                        targetPlayer.EqControls.UpdateKnobs();
-                    });
+                    InvokeAsync(() => deck.SetEqMid(value));
                     return;
                 case "EqLow":
-                    InvokeAsync(() => {
-                        targetPlayer.EqControls.ApplyEqLow(value);
-                        targetPlayer.EqControls.UpdateKnobs();
-                    });
+                    InvokeAsync(() => deck.SetEqLow(value));
                     return;
                 case "Color":
-                    targetPlayer.FilterControls.FiltersValues.Color = value;
-                    InvokeAsync(targetPlayer.FilterControls.UpdateKnobs);
+                    deck.SetFilterColor(value);
                     return;
                 case "JogWheelForward":
-                    if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) targetPlayer.JogWheelForward();
+                    if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) deck.JogWheelForward();
                     return;
                 case "JogWheelBackward":
-                    if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) targetPlayer.JogWheelBackward();
+                    if(mapping.Velocity == ((midiEvent.param >> 8) & 0xFF)) deck.JogWheelBackward();
                     return;
 
                 // The two below are deliberately the only cases here that do not go through
@@ -688,43 +683,43 @@
                 // platter is a control path, and the whole point of taking it off the renderer is
                 // that it does not queue behind a render. They run on the MIDI callback thread.
                 case "JogTouch":
-                    targetPlayer.JogTouchChanged(velocity > 0);
+                    deck.JogTouchChanged(velocity > 0);
                     return;
                 case "JogWheel":
                     // An absolute mapping here would be a mis-learn rather than a valid setup: a
                     // platter has no position to report, so a value read as one is meaningless.
                     if(mapping.Mode != MidiControllerProfile.MappingModes.Relative) return;
 
-                    targetPlayer.ScratchByTicks(
+                    deck.ScratchByTicks(
                         MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat),
                         mapping.TicksPerRevolution);
                     return;
                 case "JogBend":
                     if(mapping.Mode != MidiControllerProfile.MappingModes.Relative) return;
 
-                    targetPlayer.JogBendByTicks(
+                    deck.JogBendByTicks(
                         MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat),
                         mapping.TicksPerRevolution);
                     return;
                 case "Tempo":
                     double tempo = 1.0 - value;
-                    InvokeAsync(() => targetPlayer.SetTempo(tempo));
+                    InvokeAsync(() => deck.SetTempo(tempo));
                     return;
                 case "BpmMatch": {
-                    InvokeAsync(targetPlayer.SyncBPMToOtherPlayer);
+                    InvokeAsync(deck.SyncBpmToOther);
                     return;
                 }
                 case "FxReverb":
-                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Reverb);
+                    if(velocity > 0) deck.ToggleFx(FxUnits.Reverb);
                     return;
                 case "FxDelay":
-                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Delay);
+                    if(velocity > 0) deck.ToggleFx(FxUnits.Delay);
                     return;
                 case "FxFlanger":
-                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Flanger);
+                    if(velocity > 0) deck.ToggleFx(FxUnits.Flanger);
                     return;
                 case "FxChopper":
-                    if(velocity > 0) targetPlayer.ToggleFx(FxUnits.Chopper);
+                    if(velocity > 0) deck.ToggleFx(FxUnits.Chopper);
                     return;
                 case "FxReverbSize": FxKnob(FxKnobs.ReverbSize); return;
                 case "FxReverbTone": FxKnob(FxKnobs.ReverbTone); return;
@@ -740,19 +735,19 @@
 
             void FxKnob(FxKnobs knob) {
                 double v = value;
-                InvokeAsync(() => targetPlayer.SetFxKnob(knob, v));
+                InvokeAsync(() => deck.SetFxKnob(knob, v));
             }
 
             // The beat lengths take whatever the controller has in that spot - see PlayerMapping.
             void FxStepper(FxSteppers stepper) {
                 if(midiEvent.eventtype == BASSMIDIEvent.MIDI_EVENT_NOTE) {
-                    if(velocity > 0) InvokeAsync(() => targetPlayer.StepFx(stepper, +1, wrap: true));
+                    if(velocity > 0) InvokeAsync(() => deck.StepFx(stepper, +1, wrap: true));
                 } else if(mapping.Mode == MidiControllerProfile.MappingModes.Relative) {
                     int direction = Math.Sign(MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat));
-                    if(direction != 0) InvokeAsync(() => targetPlayer.StepFx(stepper, direction));
+                    if(direction != 0) InvokeAsync(() => deck.StepFx(stepper, direction));
                 } else {
                     double v = value;
-                    InvokeAsync(() => targetPlayer.SetFxStepperAt(stepper, v));
+                    InvokeAsync(() => deck.SetFxStepperAt(stepper, v));
                 }
             }
         }
@@ -765,15 +760,13 @@
                     if(player1 == null) return;
 
                     double volume = midiEvent.param / 127.0;
-                    InvokeAsync(() => player1.SetTrackVolume(volume));
+                    InvokeAsync(() => player1.Deck.SetTrackVolume(volume));
                     return;
                 case "Pitch":
                     if(player1 == null) return;
 
                     pitch = (midiEvent.param - 8192) / 8192.0 * 12.0; // +/- 12 semitones
-                    player1.SetPitch(pitch);
-                    player1.FilterControls.FiltersValues.Key = pitch / 12.0 + 0.5;
-                    InvokeAsync(player1.FilterControls.UpdateKnobs);
+                    player1.Deck.SetPitch(pitch);
                     shouldRender = true;
                     InvokeAsync(StateHasChanged);
                     return;
@@ -787,34 +780,32 @@
                     if(propertyName != nameof(MidiControllerProfile.KeyboardMapping.FirstKey)) return;
 
                     if(midiEvent.eventtype == BASSMIDIEvent.MIDI_EVENT_NOTE) {
-                        if(player1 == null || player1.File == null) return;
+                        if(player1?.Deck is not { File: DFile file } deck) return;
 
                         int keyNumber = midiEvent.param & 0xFF;
                         int keyVelocity = (midiEvent.eventtype == BASSMIDIEvent.MIDI_EVENT_NOTE) ? (midiEvent.param >> 8) & 0xFF : -1;
 
                         if(keyVelocity > 0) {
                             string key = midiKeyTools.FromMidiNote(keyNumber, KeyTools.Notations.American, true);
-                            double trackKeyNumber = midiKeyTools.ToMidiNote(player1.File.Key ?? key);
+                            double trackKeyNumber = midiKeyTools.ToMidiNote(file.Key ?? key);
                             pitch = keyNumber - trackKeyNumber;
 
-                            if(player1.IsPlaying) player1.Stop(true); // Force no polyphony
+                            if(deck.IsPlaying) deck.Stop(true); // Force no polyphony
 
-                            player1.SetPitch(pitch);
-                            player1.FilterControls.FiltersValues.Key = pitch / 12.0 + 0.5;
-                            player1.Play(false);
+                            deck.SetPitch(pitch);
+                            deck.Play(false);
 
                             midiPressedKeys.Add(keyNumber);
                         } else {
                             int lastIndex = midiPressedKeys.LastIndexOf(keyNumber);
                             if(lastIndex >= 0) midiPressedKeys.RemoveAt(lastIndex);
                             if(midiPressedKeys.Count == 0) {
-                                player1.FilterControls.FiltersValues.Key = 0.5;
-                                player1.Stop(true);
+                                deck.SetPitch(0);
+                                deck.Stop(true);
                             }
                         }
 
                         // FIXME: This looks like will cause way too many re-renders
-                        InvokeAsync(player1.FilterControls.UpdateKnobs);
                         shouldRender = true;
                         InvokeAsync(StateHasChanged);
                     }
@@ -831,7 +822,6 @@
                 await Task.Delay(250);
 
                 if(player1 != null && player2 != null) {
-                    monitorVolume?.SetInitialValue(0.5);
                     ApplyMonitorVolume(0.5);
                     ApplyMonitorMix(0.5);
                     ApplyMainGain(0.5);

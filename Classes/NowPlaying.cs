@@ -29,7 +29,7 @@ namespace Diyokee {
             lock(snapshotLock) {
                 long now = Environment.TickCount64;
                 if(snapshotAt == long.MinValue || now - snapshotAt > 200) {
-                    snapshot = Components.Player.DecksOnAir();
+                    snapshot = Diyokee.Deck.DecksOnAir();
                     snapshotAt = now;
                 }
                 return snapshot;

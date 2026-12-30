@@ -63,6 +63,11 @@
             grid-template-columns: min-content minmax(min-content, auto) repeat(6, min-content);
             align-items: center;
 
+            .file-row {
+                display: contents;
+                user-select: none;      // a double click would select the text, and the next drag take that
+            }
+
             .cell {
                 padding: 0.35rem 0.5rem;
                 height: 2rem;

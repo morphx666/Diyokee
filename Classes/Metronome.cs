@@ -23,9 +23,9 @@ namespace Diyokee;
 // nothing downstream can pull them apart.
 //
 // Being upstream of the mixer, it would also come out of the deck's volume fader - which is not
-// wanted: the click has to stay audible with the track faded right down. So a Player carrying a
+// wanted: the click has to stay audible with the track faded right down. So a Deck carrying a
 // metronome applies its fader here instead, as a volume FX on this same stream that runs before
-// the click is added (Player.CreateStreams, FaderPriority), and leaves it out of the mixer matrix.
+// the click is added (Deck.CreateStreams, FaderPriority), and leaves it out of the mixer matrix.
 // The routing - main or monitor - is still the matrix's, so the click goes wherever the track does.
 public sealed class Metronome {
     // The click only sounds while the deck is genuinely playing forward. Scratching, scrubbing, a
@@ -95,7 +95,7 @@ public sealed class Metronome {
         set => Volatile.Write(ref level, Math.Clamp(value, 0, 1));
     }
 
-    // Hooks the click into a freshly built chain. Called by the Player every time it builds one,
+    // Hooks the click into a freshly built chain. Called by the Deck every time it builds one,
     // because freeing a stream frees its DSPs: loading a track or rebuilding the chain drops the
     // old hook with the old stream.
     public void Attach(int stream, ScratchEngine engine, Func<BeatGrid> grid, int sampleRate, int channels) {

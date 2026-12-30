@@ -1,29 +1,33 @@
 ﻿@using static Diyokee.Settings
 @inject IJSRuntime JS
+@implements IDisposable
 
-<Waveform CssColor="@player1?.Settings.Color"
+<Waveform CssColor="@Deck1?.Settings.Color"
           Mode="Waveform.Modes.AudioSynced"
-          Player="player1"
+          Deck="Deck1"
           BpmAwareScale="true"
           EnableZoomControls="false"
           @ref="waveform1" />
 
-<Waveform CssColor="@player2?.Settings.Color"
+<Waveform CssColor="@Deck2?.Settings.Color"
           Mode="Waveform.Modes.AudioSynced"
-          Player="player2"
+          Deck="Deck2"
           BpmAwareScale="true"
           EnableZoomControls="false"
           @ref="waveform2" />
 
 @code {
     [Parameter]
-    public Player? player1 { get; set; } = default!;
+    public Deck? Deck1 { get; set; }
 
     [Parameter]
-    public Player? player2 { get; set; } = default!;
+    public Deck? Deck2 { get; set; }
 
     private Waveform? waveform1;
     private Waveform? waveform2;
+
+    private volatile bool disposed;
+    public void Dispose() => disposed = true;
 
     [JSInvokable]
     public async Task OnResize() {
@@ -39,23 +43,23 @@
             await JS.InvokeVoidAsync("Diyokee.monitorResize", dotNetReference);
 
             await Task.Run(async () => {
-                while(true) {
+                while(!disposed) {
                     await Task.Delay(delay);
 
                     // Display only. These waveforms are platters like the main one - dragging them
                     // scratches through the engine (see Waveform.HandleMouseEvent), so pushing a
-                    // position back into the player here would fight that gesture.
+                    // position back into the deck here would fight that gesture.
                     //
                     // The deck's own reading, timestamp included, rather than a fresh look at its
                     // waveform: this timer is not in step with the deck's, and sampling one from
                     // the other used to show the same position twice or skip one. With the
                     // timestamp the browser places it exactly, whenever it arrives.
-                    if(waveform1 != null && player1 != null) {
-                        waveform1.SetMotion(player1.HeadPosition, player1.HeadRate, player1.HeadStampMs);
+                    if(waveform1 != null && Deck1?.Head is HeadSample head1) {
+                        waveform1.SetMotion(head1.Position, head1.Rate, head1.StampMs);
                         await waveform1.Refresh();
                     }
-                    if(waveform2 != null && player2 != null) {
-                        waveform2.SetMotion(player2.HeadPosition, player2.HeadRate, player2.HeadStampMs);
+                    if(waveform2 != null && Deck2?.Head is HeadSample head2) {
+                        waveform2.SetMotion(head2.Position, head2.Rate, head2.StampMs);
                         await waveform2.Refresh();
                     }
                 }

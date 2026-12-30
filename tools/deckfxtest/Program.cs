@@ -2,7 +2,7 @@ using Diyokee;
 using Un4seen.Bass;
 using Un4seen.Bass.AddOn.Fx;
 
-// Correctness tests for Classes/Fx/DeckEffects.cs: the effects as Player.CreateStreams hooks them
+// Correctness tests for Classes/Fx/DeckEffects.cs: the effects as Deck.CreateStreams hooks them
 // into a deck's chain, on the real ScratchEngine and BASS. Run from the repo root:
 //
 //     dotnet run --project tools/deckfxtest/deckfxtest.csproj
@@ -152,7 +152,7 @@ internal static class DeckFxTest {
 
     // ---------------------------------------------------------------- tail
 
-    // Plays the deck through a delay for two seconds, "pauses" it as the Player does - stops pulling
+    // Plays the deck through a delay for two seconds, "pauses" it as the Deck does - stops pulling
     // the tempo stream and calls StartTail - and then pulls the tail stream instead, as the tail
     // splitters would. With no feedback the tail is exactly the last half beat the deck played,
     // once, and then nothing.
@@ -279,7 +279,7 @@ internal static class DeckFxTest {
         return buf;
     }
 
-    // A deck's chain as Player.CreateStreams builds it, effects attached, nothing pulled yet.
+    // A deck's chain as Deck.CreateStreams builds it, effects attached, nothing pulled yet.
     static (ScratchEngine Engine, int Tempo, DeckEffects Fx, Action Cleanup) Deck(string? file = null) {
         int source = Bass.BASS_StreamCreateFile(file ?? ramp, 0, 0, BASSFlag.BASS_STREAM_DECODE
                                                     | BASSFlag.BASS_SAMPLE_FLOAT
@@ -302,7 +302,7 @@ internal static class DeckFxTest {
     // ---------------------------------------------------------------- rendering
 
     // Plays `seconds` of the ramp through a fresh engine, with a deck's effects attached as
-    // Player.CreateStreams attaches them when `setup` is given, pulled from the engine's own stream
+    // Deck.CreateStreams attaches them when `setup` is given, pulled from the engine's own stream
     // or from a tempo stream on top of it.
     static float[] Run(Action<DeckEffects>? setup, int[] blocks, double seconds,
                        Action<ScratchEngine, long>? during = null, bool tempo = false) {

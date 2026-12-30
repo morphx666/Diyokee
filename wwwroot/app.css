@@ -222,3 +222,19 @@ h1:focus {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
     text-align: start;
 }
+
+/* What follows the pointer while a track is dragged - made by Files.razor.js, so no component's
+   scoped styles would reach it. Off screen: the browser only takes a picture of it. */
+.track-drag-image {
+    position: fixed;
+    top: -1000px;
+    left: 0;
+    max-width: 24rem;
+    padding: 0.4rem 0.8rem;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text-white);
+    background-color: var(--panel-background-color-dark-dark);
+    border: 1px solid var(--primary-light);
+}

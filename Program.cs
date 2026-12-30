@@ -196,10 +196,10 @@ internal class Program {
 
     // Brings the running set of mixer streams in line with Settings.Audio without disturbing the
     // ones already playing, so adding or removing an output no longer needs a restart. Called once
-    // at startup and again from Player.ApplyAudioDeviceChanges whenever the audio matrix is edited.
+    // at startup and again from Deck.ApplyAudioDeviceChanges whenever the audio matrix is edited.
     //
     // BassMixHandles is kept ordered as MainOutputDevice ++ MonitorDevice: DeviceIndex is what
-    // Player.GetSpeakersMatrix uses to look the device back up in Settings.Audio, and each Player's
+    // Deck.GetSpeakersMatrix uses to look the device back up in Settings.Audio, and each Deck's
     // splitter list is positionally parallel to this one. Both break if the ordering drifts.
     public static void ReconcileAudioDevices() {
         var devices = Settings.Audio.MainOutputDevice.Concat(Settings.Audio.MonitorDevice).ToList();

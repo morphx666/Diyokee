@@ -10,13 +10,13 @@
         <span class="cell column">Time</span>
         <button class="cell column button-add-cuepoint" onclick="@AddCuePoint"><i class="fa-solid fa-circle-plus"></i></button>
     </div>
-    @foreach(var cuePoint in Player.File == null ? [] : Player.File.CuePoints) {
+    @foreach(var cuePoint in Deck.File == null ? [] : Deck.File.CuePoints) {
         <div class="row">
             <InputText class="cell" @bind-value="cuePoint.Name" @onblur="@UpdateCuePoints" />
             <div class="cell right mono cue-actions">
                 <div class="buttons">
                     <button class="cue-buttons" onclick="@(() => SetPlayerPosition(cuePoint))"><i class="fa-solid fa-arrow-turn-up"></i></button>
-                    <button class="cue-buttons @(Player.IsPlaying ? "hidden" : "")" onclick="@(() => UpdateCuePointPosition(cuePoint))"><i class="fa-solid fa-arrow-turn-down"></i></button>
+                    <button class="cue-buttons @(Deck.IsPlaying ? "hidden" : "")" onclick="@(() => UpdateCuePointPosition(cuePoint))"><i class="fa-solid fa-arrow-turn-down"></i></button>
                 </div>
                 @DFile.FormatTime(cuePoint.Position, true)
             </div>
@@ -27,45 +27,45 @@
 
 @code {
     [Parameter]
-    public Player Player { get; set; } = default!;
+    public Deck Deck { get; set; } = default!;
 
     private async Task AddCuePoint() {
-        Player.File!.CuePoints.Add(new CuePoint {
+        Deck.File!.CuePoints.Add(new CuePoint {
             Name = "New Cue Point",
-            Position = Player.WaveformHeadToSeconds(Player.PlaybackHead)
+            Position = Deck.WaveformHeadToSeconds(Deck.PlaybackHead)
         });
         await UpdateCuePoints();
     }
 
     private async Task DeleteCuePoint(CuePoint cp) {
-        Player.File!.CuePoints.Remove(cp);
+        Deck.File!.CuePoints.Remove(cp);
         await UpdateCuePoints();
     }
 
     private async Task UpdateCuePointPosition(CuePoint cp) {
-        cp.Position = Player.WaveformHeadToSeconds(Player.PlaybackHead);
+        cp.Position = Deck.WaveformHeadToSeconds(Deck.PlaybackHead);
         await UpdateCuePoints();
     }
 
     private void SetPlayerPosition(CuePoint cp) {
-        Player.SnapToCuePoint(cp);
+        Deck.SnapToCuePoint(cp);
     }
 
     public async Task UpdateCuePoints() {
         CacheDbContext? cache = await CacheDbContextFactory.CreateDbContextAsync();
-        DFile? fileFromCache = await cache.Files.Include(f => f.CuePoints).FirstOrDefaultAsync(f => f.Filename == Player.File.Filename);
-        if(fileFromCache == null) throw new Exception($"File {Player.File.Filename} not found in cache");
+        DFile? fileFromCache = await cache.Files.Include(f => f.CuePoints).FirstOrDefaultAsync(f => f.Filename == Deck.File!.Filename);
+        if(fileFromCache == null) throw new Exception($"File {Deck.File!.Filename} not found in cache");
 
         // Remove cue points that no longer exist
         var cuePointsToRemove = fileFromCache.CuePoints
-            .Where(cached => !Player.File.CuePoints.Any(current => current.Id == cached.Id))
+            .Where(cached => !Deck.File!.CuePoints.Any(current => current.Id == cached.Id))
             .ToList();
         foreach(var cuePoint in cuePointsToRemove) {
             fileFromCache.CuePoints.Remove(cuePoint);
         }
 
         // Update or add cue points
-        foreach(var cuePoint in Player.File.CuePoints) {
+        foreach(var cuePoint in Deck.File!.CuePoints) {
             var existingCuePoint = fileFromCache.CuePoints.FirstOrDefault(cp => cp.Id == cuePoint.Id);
             if(existingCuePoint != null) {
                 // Update existing cue point

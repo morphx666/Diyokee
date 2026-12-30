@@ -1,7 +1,7 @@
 namespace Diyokee;
 
 // A tempo-synced echo. The delay time is set in beats and turned into seconds from the tempo the
-// deck is actually being heard at (BeatSeconds, which the Player keeps current), so the echoes stay
+// deck is actually being heard at (BeatSeconds, which the Deck keeps current), so the echoes stay
 // on the beat when the tempo fader moves or the grid warps the track.
 //
 // The feedback path is band-limited - a gentle low-pass and a high-pass - so each repeat comes back

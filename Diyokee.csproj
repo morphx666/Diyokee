@@ -31,6 +31,11 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<!-- tools/decktest runs a Deck without a page, and Program is internal. -->
+		<InternalsVisibleTo Include="decktest" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<PackageReference Include="AspNetCore.SassCompiler" Version="1.109.0" />
 		<PackageReference Include="Blazor.Extensions.Canvas" Version="1.1.1" />
 		<PackageReference Include="Dropbox.Api" Version="7.4.2" />

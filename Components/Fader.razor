@@ -7,7 +7,7 @@
         <div class="fader @(Orientation == Orientations.Vertical ? "vertical" : "horizontal")" @ref="faderElement">
             <div class="knob button-thin"
                  style="@GetKnobCss()"
-                 @ondblclick="() => SetValue(initialValue)">
+                 @ondblclick="() => SetValue(ResetValue)">
             </div>
             <div class="range" style="@GetRangeCss()"></div>
         </div>
@@ -28,6 +28,10 @@
 
     [Parameter]
     public double DefaultValue { get; set; } = 0.0;
+
+    // Where a double-click puts the fader back to.
+    [Parameter]
+    public double ResetValue { get; set; } = 0.5;
 
     [Parameter]
     public string Name { get; set; } = "";
@@ -50,13 +54,9 @@
     private double faderSize = 0;
     private double gutterOffsetTop = 16;
     private double gutterOffsetBottom = 8;
-    private double initialValue = 0.5;
 
-    public void SetInitialValue(double value) {
-        Value = value;
-        initialValue = value;
-        UpdateRange();
-    }
+    // A Value that comes from outside has to take the coloured range with it.
+    protected override void OnParametersSet() => UpdateRange();
 
     public async Task SetValue(double newValue, bool updateState = false) {
         newValue = Math.Clamp(newValue, 0, 1);

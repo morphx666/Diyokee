@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Correctness harness for Classes/Deck.cs - a whole deck, loaded and played with no page. Not part
+    of Diyokee.sln and not shipped; see the header of Program.cs for how to run it.
+
+    Unlike the other harnesses this references the app rather than compiling a few of its sources: a
+    deck reaches the settings, the mixers and the stream server through Program.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>decktest</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Un4seen.Bass" Version="2.4.18.2" />
+    <ProjectReference Include="..\..\Diyokee.csproj" />
+  </ItemGroup>
+
+  <!-- Native BASS, picked as tools/enginetest does. Only the 64-bit builds are covered. -->
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <Content Include="..\..\bass\windows\x64\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <Content Include="..\..\bass\linux\x64\*.so" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <Content Include="..\..\bass\mac\arm64\*.dylib" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -2,7 +2,7 @@
 @inject IJSRuntime JS
 
 <MouseSupport OnMouseEvent="@HandleMouseEvent">
-    <div class="container" @ondblclick="() => SetValue(DefaultValue ?? initialValue)">
+    <div class="container" @ondblclick="() => SetValue(DefaultValue ?? 0.5)">
         <div class="knob-container @(Enabled ? "" : "disabled")">
             <div class="knob">
                 <div class="range" style="@GetRangeCss()"></div>
@@ -29,8 +29,7 @@
     [Parameter]
     public bool RangeFromCenter { get; set; } = true;
 
-    // Where a double-click puts the knob back to. Without it, it is whatever SetInitialValue was
-    // last given - which is the centre for a knob that was never given one.
+    // Where a double-click puts the knob back to. Without it, it is the centre.
     [Parameter]
     public double? DefaultValue { get; set; }
 
@@ -39,14 +38,8 @@
 
     public bool EnableMouseEvents { get; set; } = true;
 
-    private double initialValue = 0.5;
     private const double minAngle = 1.08;
     private double angleRange = 135.0; // Degrees from center to min/max
-
-    public void SetInitialValue(double value) {
-        Value = value;
-        initialValue = value;
-    }
 
     public async Task SetValue(double newValue, bool updateState = false) {
         if(Value == newValue) return;

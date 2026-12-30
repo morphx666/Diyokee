@@ -23,25 +23,33 @@
             <div class="column cell" @onclick="() => SetSortingIndex(6)">Gain<i class="fa-solid @(sortIndex == 6 ? (sortAscending ? "fa-caret-up" : "fa-caret-down") : "")"></i></div>
             <div class="column cell" @onclick="() => SetSortingIndex(7)">Duration<i class="fa-solid @(sortIndex == 7 ? (sortAscending ? "fa-caret-up" : "fa-caret-down") : "")"></i></div>
 
+            @* The row is display: contents, so its cells are still laid out by the grid. It takes the
+               events for all of them. What a drag looks like is in Files.razor.js. *@
             @foreach(DFile file in files) {
-                @if(file.Artist == "...") {
-                    <div class="cell @(file.Filename == selectedFile ? "selected" : "")">
-                        <img src="@Assets["/images/waiting.gif"]" />
+                <div class="file-row"
+                     @ondblclick="OpenTrackProperties"
+                     @onmousedown="() => ChangeSelectedFile(file)"
+                     @ondragstart="() => draggedFile = file"
+                     @ondragend="() => draggedFile = null">
+                    @if(file.Artist == "...") {
+                        <div class="cell @(file.Filename == selectedFile ? "selected" : "")" draggable="true">
+                            <img src="@Assets["/images/waiting.gif"]" draggable="false" />
+                        </div>
+                    } else {
+                        <div class="@(GetFileClasses(file))" draggable="true">@file.Artist</div>
+                    }
+                    <div class="@(GetFileClasses(file))" draggable="true">@file.Title</div>
+                    <div class="@(GetFileClasses(file))" draggable="true">@file.Genre</div>
+                    <div class="@(GetFileClasses(file))" draggable="true">@file.Album</div>
+                    <div class="@(GetFileClasses(file)) right mono" draggable="true">@file.BPM.ToString("N2")</div>
+                    <div class="@(GetFileClasses(file)) right mono" draggable="true">
+                        <span class="colorized-key" style="background-color: @keyTools.GetKeyColor(file.Key)">
+                            @keyTools.ConvertTo(file.Key, Program.Settings.KeyNotation)
+                        </span>
                     </div>
-                } else {
-                    <div class="@(GetFileClasses(file))" @ondblclick="OpenTrackProperties" @onmousedown="() => ChangeSelectedFile(file)" draggable="true" ondragstart="event.dataTransfer.setData('', event.target.id);">@file.Artist</div>
-                }
-                <div class="@(GetFileClasses(file))" @ondblclick="OpenTrackProperties" @onmousedown="() => ChangeSelectedFile(file)" draggable="true" ondragstart="event.dataTransfer.setData('', event.target.id);">@file.Title</div>
-                <div class="@(GetFileClasses(file))" @ondblclick="OpenTrackProperties" @onmousedown="() => ChangeSelectedFile(file)" draggable="true" ondragstart="event.dataTransfer.setData('', event.target.id);">@file.Genre</div>
-                <div class="@(GetFileClasses(file))" @ondblclick="OpenTrackProperties" @onmousedown="() => ChangeSelectedFile(file)" draggable="true" ondragstart="event.dataTransfer.setData('', event.target.id);">@file.Album</div>
-                <div class="@(GetFileClasses(file)) right mono" @ondblclick="OpenTrackProperties" @onmousedown="() => ChangeSelectedFile(file)" draggable="true" ondragstart="event.dataTransfer.setData('', event.target.id);">@file.BPM.ToString("N2")</div>
-                <div class="@(GetFileClasses(file)) right mono" @ondblclick="OpenTrackProperties" @onmousedown="() => ChangeSelectedFile(file)" draggable="true" ondragstart="event.dataTransfer.setData('', event.target.id);">
-                    <span class="colorized-key" style="background-color: @keyTools.GetKeyColor(file.Key)">
-                        @keyTools.ConvertTo(file.Key, Program.Settings.KeyNotation)
-                    </span>
+                    <div class="@(GetFileClasses(file)) right mono" draggable="true">@(file.HasReplayGain? @file.ReplayGain.ToString("N2") : "")</div>
+                    <div class="@(GetFileClasses(file)) right mono" draggable="true">@DFile.FormatTime(file.Duration)</div>
                 </div>
-                <div class="@(GetFileClasses(file)) right mono" @ondblclick="OpenTrackProperties" @onmousedown="() => ChangeSelectedFile(file)" draggable="true" ondragstart="event.dataTransfer.setData('', event.target.id);">@(file.HasReplayGain? @file.ReplayGain.ToString("N2") : "")</div>
-                <div class="@(GetFileClasses(file)) right mono" @ondblclick="OpenTrackProperties" @onmousedown="() => ChangeSelectedFile(file)" draggable="true" ondragstart="event.dataTransfer.setData('', event.target.id);">@DFile.FormatTime(file.Duration)</div>
             }
         </div>
     </div>
@@ -93,18 +101,22 @@
     // MIDI dispatch and this dialog is two levels below it, so this is how deck A's controls find
     // their way to the preview - read per event rather than cached, because the dialog comes and
     // goes and the ref is cleared on close.
-    public Player? TrackPropertiesPlayer => trackProperties?.PreviewPlayer;
+    public Deck? PreviewDeck => trackProperties?.PreviewDeck;
 
     private int sortIndex = 0;
     private bool sortAscending = true;
 
-    public const double TimeSlice = 0.05;
+    public const double TimeSlice = DFile.TimeSlice;
 
     [Parameter]
     public IMediaProvider? Provider { get; set; } = null;
 
     [Parameter]
     public EventCallback<DFile> SelectedFileChanged { get; set; }
+
+    // A listed file's data has arrived, for a deck that already has that track loaded.
+    [Parameter]
+    public EventCallback<DFile> FileAnalyzed { get; set; }
 
     [Parameter]
     public EventCallback TrackSettingsDialogOpened { get; set; }
@@ -172,7 +184,8 @@
                 string fullFileName = Provider.FileName(RelativePath, file);
                 files.Add(new DFile {
                     Artist = "...",
-                    Filename = fullFileName
+                    Filename = fullFileName,
+                    IsPlaceholder = true
                 });
             });
         } else {
@@ -180,7 +193,8 @@
                 string fullFileName = Provider.FileName(RelativePath, file);
                 files.Add(new DFile {
                     Artist = "...",
-                    Filename = fullFileName
+                    Filename = fullFileName,
+                    IsPlaceholder = true
                 });
             });
         }
@@ -204,6 +218,8 @@
                     if(cancellationToken.IsCancellationRequested) break;
 
                     await AnalyzeFile(file, cache, false);
+                    file.IsPlaceholder = false;
+                    await InvokeAsync(() => FileAnalyzed.InvokeAsync(file));
 
                     if(++analyzedFilesCount % 10 == 0) await cache.SaveChangesAsync();
                     await InvokeAsync(StateHasChanged);
@@ -429,6 +445,18 @@
         return sb.ToString().TrimEnd('|');
     }
 
+    // The track being dragged. Not simply the selected one: the selection can move mid-drag, from a
+    // MIDI controller or because the list was filled again.
+    private DFile? draggedFile = null;
+
+    // What was dropped, once. The list may have been filled again since it was picked up, in which
+    // case its own entry for the track is the one that is being kept up to date.
+    public DFile? TakeDraggedFile() {
+        DFile? file = draggedFile;
+        draggedFile = null;
+        return file == null ? null : files.FirstOrDefault(f => f.Filename == file.Filename) ?? file;
+    }
+
     public async Task ChangeSelectedFile(DFile? file) {
         string newFilename = file?.Filename ?? "";
         if(selectedFile == newFilename) return;
@@ -461,7 +489,10 @@
     private bool notifyTrackPropertiesOpened = false;
 
     protected override async Task OnAfterRenderAsync(bool firstRender) {
-        if(firstRender) componentCanRender = true;
+        if(firstRender) {
+            componentCanRender = true;
+            await JS.InvokeVoidAsync("import", "./Components/Files.razor.js");
+        }
 
         if(notifyTrackPropertiesOpened && trackProperties != null) {
             notifyTrackPropertiesOpened = false;

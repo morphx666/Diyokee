@@ -1,0 +1,41 @@
+@implements IDisposable
+
+@* Time played and time left. A component of its own so that the clock can tick without the whole deck
+   being rendered with it: it follows the playhead, and renders only when what it says changes. *@
+<span>@elapsed</span>
+<span>-@remaining</span>
+
+@code {
+    [Parameter]
+    public Deck Deck { get; set; } = null!;
+
+    private Deck? subscribed;
+    private volatile string elapsed = "";
+    private volatile string remaining = "";
+
+    protected override void OnParametersSet() {
+        if(subscribed != Deck) {
+            if(subscribed != null) subscribed.Ticked -= HandleTick;
+            subscribed = Deck;
+            subscribed.Ticked += HandleTick;
+        }
+        Read();
+    }
+
+    private bool Read() {
+        string e = DFile.FormatTime(Deck.PlaybackPosition);
+        string r = DFile.FormatTime(Deck.GetRemainingTime());
+        if(e == elapsed && r == remaining) return false;
+        elapsed = e;
+        remaining = r;
+        return true;
+    }
+
+    private void HandleTick() {
+        if(Read()) _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() {
+        if(subscribed != null) subscribed.Ticked -= HandleTick;
+    }
+}

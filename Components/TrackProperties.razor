@@ -352,7 +352,7 @@
     // deck A's MIDI here (see HandlePreviewMidiEvent there), so this has to go null the moment
     // the dialog does - otherwise the controller would keep driving a deck nobody can see. The
     // @ref is set a render before Open() is called, hence the IsOpen test rather than a null one.
-    public Player? PreviewPlayer => dialog is { IsOpen: true } ? player : null;
+    public Deck? PreviewDeck => dialog is { IsOpen: true } ? player?.Deck : null;
 
     private bool gridEditing;
 
@@ -413,7 +413,7 @@
         }
 
         gridMessage = "";
-        await player.RefreshBeatGrid();
+        player.Deck.RefreshBeatGrid();
     }
 
     private bool gridAligning;
@@ -441,7 +441,7 @@
             bpmBeforeAuto ??= edit.BPM;
 
             BeatAlign.Report report = BeatAlign.Apply(edit, onsets);
-            if(report.Changed) await player.RefreshBeatGrid();
+            if(report.Changed) player.Deck.RefreshBeatGrid();
 
             gridMessage = report.Summary;
         } catch(Exception ex) {
@@ -471,7 +471,7 @@
     }
 
     public void Close() {
-        player!.Stop(false);
+        player!.Deck.Stop(false);
         genresAcVisible = false;
         albumsAcVisible = false;
 
@@ -484,7 +484,7 @@
             if(lastHrValue == value) return;
             lastHrValue = value;
             edit.DownbeatAt = DFile.ParseTime(value, DownbeatAtMinutes, DownbeatAtSeconds, DownbeatAtMilliSeconds);
-            player!.SetParameters();
+            player!.Deck.SetParameters();
         }
     }
 
@@ -494,7 +494,7 @@
             if(lastMinValue == value) return;
             lastMinValue = value;
             edit.DownbeatAt = DFile.ParseTime(DownbeatAtHours, value, DownbeatAtSeconds, DownbeatAtMilliSeconds);
-            player!.SetParameters();
+            player!.Deck.SetParameters();
         }
     }
 
@@ -504,7 +504,7 @@
             if(lastSecValue == value) return;
             lastSecValue = value;
             edit.DownbeatAt = DFile.ParseTime(DownbeatAtHours, DownbeatAtMinutes, value, DownbeatAtMilliSeconds);
-            player!.SetParameters();
+            player!.Deck.SetParameters();
         }
     }
 
@@ -514,7 +514,7 @@
             if(lastMsValue == value) return;
             lastMsValue = value;
             edit.DownbeatAt = DFile.ParseTime(DownbeatAtHours, DownbeatAtMinutes, DownbeatAtSeconds, value);
-            player!.SetParameters();
+            player!.Deck.SetParameters();
         }
     }
 
@@ -522,7 +522,7 @@
         get => edit.BPM;
         set {
             edit.BPM = value;
-            player!.SetParameters();
+            player!.Deck.SetParameters();
         }
     }
 
@@ -550,8 +550,8 @@
     }
 
     private void ReSetDownbeat() {
-        edit.DownbeatAt = player!.WaveformHeadToSeconds(player.PlaybackHead);
-        player!.SetParameters();
+        edit.DownbeatAt = player!.Deck.WaveformHeadToSeconds(player.Deck.PlaybackHead);
+        player!.Deck.SetParameters();
     }
 
     private async void BpmMultiply(double factor) {
@@ -586,8 +586,8 @@
 
                 while(player == null) await Task.Delay(60);
 
-                player.WaveformBarWidth = Program.Settings.Playback.WaveformZoom;
-                player.ForceSendToMonitor();
+                player.Deck.WaveformBarWidth = Program.Settings.Playback.WaveformZoom;
+                player.Deck.ForceSendToMonitor();
                 dialog.Open();
             });
         }

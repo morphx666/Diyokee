@@ -164,7 +164,7 @@ public static class BeatAlign {
     private readonly record struct Obs(int K, double T, double Strength);
 
     // Reads onsets, writes anchors onto file.BeatGridMarkers. The caller is expected to follow up
-    // with Player.RefreshBeatGrid so the warp and both waveforms pick the change up.
+    // with Deck.RefreshBeatGrid so the warp and both waveforms pick the change up.
     public static Report Apply(DFile file, IReadOnlyList<Onset> onsets, Options? options = null) {
         Options o = options ?? new Options();
         Report r = new();
