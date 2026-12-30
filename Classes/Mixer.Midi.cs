@@ -23,6 +23,18 @@ public sealed partial class Mixer {
                 : midiEvent.param;
     }
 
+    // Where a fader or knob is, 0 to 1, the right way round for controllers that count backwards.
+    private static double MidiPosition(MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent) {
+        double position = MidiValue(midiEvent) / 127.0;
+        return mapping.Invert ? 1.0 - position : position;
+    }
+
+    // How many clicks an endless encoder turned in the given direction, 0 when it turned the other
+    // way. Two actions share one encoder - up and down, longer and shorter - and both hear each click.
+    private static int MidiClicks(MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, int direction) {
+        return Math.Max(0, direction * MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat));
+    }
+
     // How hard a button was pressed, with 0 meaning released.
     //
     // A note and an ordinary CC both carry it in the high byte. A button sent on one of the CCs
@@ -59,7 +71,7 @@ public sealed partial class Mixer {
                 if(velocity > 0) preview.SnapToClosestBeatMarker(snap);
                 return;
             case "Volume":
-                double volume = MidiValue(midiEvent) / 127.0;
+                double volume = MidiPosition(mapping, midiEvent);
                 preview.SetTrackVolume(volume);
                 return;
             case "JogWheelForward":
@@ -74,6 +86,7 @@ public sealed partial class Mixer {
                 return;
             case "JogWheel":
                 if(mapping.Mode != MidiControllerProfile.MappingModes.Relative) return;
+                if(mapping.NeedsTouch && !preview.TopPlateActive) return;
 
                 preview.ScratchByTicks(
                     MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat),
@@ -141,14 +154,22 @@ public sealed partial class Mixer {
                     // the arithmetic collapsed to two reachable positions: 1 - 31/127 = 0.76 with
                     // the fader at the very bottom, and a negative number that SetValue clamps to
                     // 0 for every other value. Hence a smooth fader behaving like a two-way switch.
-                    double crossfaderValue = 1.0 - MidiValue(midiEvent) / 127.0;
+                    double crossfaderValue = 1.0 - MidiPosition(mapping, midiEvent);
                     SetCrossfader(crossfaderValue);
                     return;
                 case "BrowseUp":
+                    if(mapping.Mode == MidiControllerProfile.MappingModes.Relative) {
+                        for(int i = MidiClicks(mapping, midiEvent, -1); i > 0; i--) console?.Browse(-1);
+                        return;
+                    }
                     if(mapping.Parameter != midiEvent.param) return;
                     console?.Browse(-1);
                     return;
                 case "BrowseDown":
+                    if(mapping.Mode == MidiControllerProfile.MappingModes.Relative) {
+                        for(int i = MidiClicks(mapping, midiEvent, +1); i > 0; i--) console?.Browse(+1);
+                        return;
+                    }
                     if(mapping.Parameter != midiEvent.param) return;
                     console?.Browse(+1);
                     return;
@@ -156,7 +177,7 @@ public sealed partial class Mixer {
                     // The mirror of the crossfader bug, and reachable the same way: assuming the
                     // value is always in the high byte reads 0 for every event of a type that puts
                     // it in param, so a gain mapped to CC 11 would sit at zero and never move.
-                    double gainValue = MidiValue(midiEvent) / 127.0;
+                    double gainValue = MidiPosition(mapping, midiEvent);
                     SetGain(gainValue);
                     return;
             }
@@ -177,10 +198,20 @@ public sealed partial class Mixer {
             if(target == null) return;
             Deck deck = target;
 
-            double value = MidiValue(midiEvent) / 127.0;
+            double value = MidiPosition(mapping, midiEvent);
 
             void Pressed(Action action) {
                 if(velocity > 0) action();
+            }
+
+            // A button, or one direction of an endless encoder. One step per message however fast it
+            // is turned: these walk a short list, and overshooting it is worse than turning again.
+            void Stepped(int direction, Action action) {
+                if(mapping.Mode == MidiControllerProfile.MappingModes.Relative) {
+                    if(MidiClicks(mapping, midiEvent, direction) > 0) action();
+                } else {
+                    Pressed(action);
+                }
             }
 
             switch(propertyName) {
@@ -207,22 +238,22 @@ public sealed partial class Mixer {
                     Pressed(() => deck.ToggleLoop(snap));
                     return;
                 case "LoopSizeIncrease":
-                    Pressed(() => deck.LoopSizeIncrease(snap));
+                    Stepped(+1, () => deck.LoopSizeIncrease(snap));
                     return;
                 case "LoopSizeDecrease":
-                    Pressed(() => deck.LoopSizeDecrease(snap));
+                    Stepped(-1, () => deck.LoopSizeDecrease(snap));
                     return;
                 case "JumpSizeIncrease":
-                    Pressed(() => deck.JumpSizeIncrease(snap));
+                    Stepped(+1, () => deck.JumpSizeIncrease(snap));
                     return;
                 case "JumpSizeDecrease":
-                    Pressed(() => deck.JumpSizeDecrease(snap));
+                    Stepped(-1, () => deck.JumpSizeDecrease(snap));
                     return;
                 case "JumpForward":
-                    Pressed(deck.JumpForward);
+                    Stepped(+1, deck.JumpForward);
                     return;
                 case "JumpBackward":
-                    Pressed(deck.JumpBackward);
+                    Stepped(-1, deck.JumpBackward);
                     return;
                 // Held, not pressed: like the on-screen SYNC arrows, the tempo goes back to where
                 // it was when the button is let go, so the release has to get through too.
@@ -264,6 +295,7 @@ public sealed partial class Mixer {
                     // An absolute mapping here would be a mis-learn rather than a valid setup: a
                     // platter has no position to report, so a value read as one is meaningless.
                     if(mapping.Mode != MidiControllerProfile.MappingModes.Relative) return;
+                    if(mapping.NeedsTouch && !deck.TopPlateActive) return;
 
                     deck.ScratchByTicks(
                         MidiControllerProfile.DecodeRelative(MidiValue(midiEvent), mapping.RelativeFormat),

@@ -446,7 +446,9 @@ public sealed class Deck : IDisposable {
     private DateTime lastTopPlateAt = DateTime.MinValue;
     private bool jogTouchHeld;
 
-    private bool TopPlateActive => jogTouchHeld || DateTime.UtcNow - lastTopPlateAt < JogIdleRelease;
+    // Also asked by the mixer, for a platter that reports the plate and the rim on one control. It
+    // outlasts the touch while the platter is still turning, so a spin that was let go plays out.
+    public bool TopPlateActive => jogTouchHeld || DateTime.UtcNow - lastTopPlateAt < JogIdleRelease;
 
     public void ScratchByTicks(int ticks, int ticksPerRevolution) {
         ScratchByTicks(ticks, ticksPerRevolution, true);

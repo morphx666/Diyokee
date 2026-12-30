@@ -261,6 +261,7 @@
 
             .b-ch { visibility: hidden; }
             .b-clear { visibility: visible; }
+            .b-invert { display: inline-block; }
         }
     }
 
@@ -282,6 +283,16 @@
     .b-rel {
         font-size: 0.6rem;
         opacity: 0.6;
+    }
+
+    // Shown while hovering, and always once it is on.
+    .b-invert {
+        display: none;
+        font-size: 0.6rem;
+        color: var(--secondary-light);
+
+        &:hover { color: var(--text-white); }
+        &.on { display: inline-block; color: var(--ctrl-highlight); }
     }
 
     .b-ch {

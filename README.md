@@ -32,7 +32,11 @@ The controls are the usual ones. What is worth knowing:
   - Double-click a knob to reset it.
   ![image](https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/site/img/fx.webp)
 - Settings > Audio > Stream, off by default, serves the master output on a port of its own. Open its address in a browser for a page with a player and the track, or both tracks during a mix; media players use the same address followed by the mount point (`/stream`).
-- MIDI controllers are configured under Settings > MIDI: pick the device, then build a profile for it.
+- MIDI controllers are configured under Settings > MIDI: pick the device, then its profile, or build one for it.
+  - Profiles are included for the Pioneer DJ DDJ-FLX4, DDJ-400, DDJ-200, DDJ-SB2, DDJ-SB3 and XDJ-RR; the Hercules DJControl Starlight and Inpulse 200, 300 and 500; the Numark Mixtrack Pro FX, Mixtrack Platinum FX, DJ2GO2 Touch and Party Mix; and the Traktor Kontrol S2 MK3 and S3.
+  - The Traktor S2 MK3 and S3 have to be in MIDI mode: hold the left **FLX** button while plugging in the USB cable. They need their latest firmware.
+  - If the platter moves the track too far or too little, learn **Scratch** and **Bend (rim)** again: that measures it.
+  - If a fader works backwards, hover its cell and click the **⇄**.
   - Click a control's cell and move or press it on the controller to learn it; hover a learned cell and click its **×** to clear it.
   - Deck actions have a column per deck. Search, or show only what is **Unmapped**, to work through a new controller.
   - Every effect switch and knob can be mapped. The beat lengths (delay time, flanger rate, chopper step) take a knob, an endless encoder or a button.
@@ -59,6 +63,7 @@ This project wouldn't have been possible without the following:
 - [BlazorExtensions.Canvas](https://github.com/BlazorExtensions/Canvas)
 - [Icons8](https://icons8.com/)
 - [Font Awesome](https://fontawesome.com/)
+- [Mixxx](https://mixxx.org), the free and open source DJ software. Many of the included controller profiles are based on MIDI information from the controller mappings of Mixxx. Thanks to the people who wrote them, including DJ Phatso, Kerrick Staley, Event1ne, Reset Reboot, Evoixmr, QGazQ, Octopussy, h67ma, bad1dea5, photoenix, olaf, tandy1000, Dan Giddins, Frank Breitling, Warker, nschloe, dj3730, jusko, tiesjan, Robert904, Be, Michael Stahl and Dancephy.com. Diyokee is not affiliated with or endorsed by Mixxx.
 
 ![Alt](https://repobeats.axiom.co/api/embed/c2c1360a9361b0aa67fab23ec95bcf536a4421b4.svg "Repobeats analytics image")
 

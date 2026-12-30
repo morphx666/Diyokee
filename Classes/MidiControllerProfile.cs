@@ -49,6 +49,26 @@ namespace Diyokee {
             // does nothing at all until it is rather than inventing a scale - a wrong value here
             // is not a slightly wrong feel, it is the record moving the wrong distance.
             public int TicksPerRevolution { get; set; }
+
+            // A fader or knob that counts the wrong way: some controllers put 0 at the end of the
+            // tempo fader where others put 127. Positions only - see Mixer.MidiPosition.
+            public bool Invert { get; set; }
+
+            // The platter reports a grab and a push of the rim on the same control, so only the
+            // touch sensor tells a scratch from a bend. Worked out by MidiTools.BuildDispatchTable
+            // from the mappings, never stored.
+            [JsonIgnore] public bool NeedsTouch { get; set; }
+
+            public bool SameControlAs(MidiMapping other) {
+                return EventType != BASSMIDIEvent.MIDI_EVENT_NONE
+                    && EventType == other.EventType
+                    && Channel == other.Channel
+                    && EventType switch {
+                        BASSMIDIEvent.MIDI_EVENT_NOTE => Note == other.Note,
+                        BASSMIDIEvent.MIDI_EVENT_CONTROL => Controller == other.Controller,
+                        _ => true,
+                    };
+            }
         }
 
         // Decoding a relative value with the wrong format does not scale the answer, it inverts or
