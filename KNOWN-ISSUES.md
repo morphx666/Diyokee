@@ -11,6 +11,6 @@ not on it, please open an issue.
 - Scratching with the mouse is looser than scratching on a controller - the gesture goes through the browser and the render cycle before it reaches the audio engine
 - The MIDI section of the settings dialog is crowded and hard to read
 - Only one MIDI controller can be used at a time, and Diyokee holds its input port exclusively while it runs, so nothing else can capture from it
-- `settings.json` and `controllers/*.json` are rewritten every few seconds while Diyokee runs, so editing either of them by hand is silently undone - close the app first
+- Diyokee reads `settings.json` and `controllers/*.json` only at startup, so close it before editing either by hand: while it runs, the next change to any setting overwrites `settings.json`, and pressing Save in the settings dialog overwrites both
 - A track that fails to open says nothing on screen; only the log mentions it
 - ...and probably many more

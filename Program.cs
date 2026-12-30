@@ -98,7 +98,6 @@ internal class Program {
         app.Lifetime.ApplicationStopping.Register(() => {
             Logger.LogInformation("Application stopping, saving settings...");
             Settings.Save().Wait();
-            MidiControllerProfile.SaveAll(MidiControllersProfiles).Wait();
         });
 
         app.Lifetime.ApplicationStarted.Register(() => {
@@ -172,12 +171,25 @@ internal class Program {
         return false;
     }
 
-    private static void AutoSave() { // FIXME: This is just... wrong... 
+    // Much of the UI changes Settings in memory without saving it: panel sizes, loop and jump sizes,
+    // waveform zoom, the audio matrix. This is what gets those to disk; Save writes only when
+    // something changed. Controller profiles are not here because only the settings dialog edits
+    // them, and it saves them itself.
+    private static void AutoSave() {
         Task.Run(async () => {
+            bool failing = false;
+
             while(true) {
                 await Task.Delay(5000);
-                await Settings.Save();
-                await MidiControllerProfile.SaveAll(MidiControllersProfiles);
+
+                try {
+                    await Settings.Save();
+                    failing = false;
+                } catch(Exception ex) {
+                    // Tried again on the next pass, so only the first failure in a row is logged.
+                    if(!failing) Logger?.LogError(ex, "Failed to save settings.json, will keep trying");
+                    failing = true;
+                }
             }
         });
     }

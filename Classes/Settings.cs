@@ -189,7 +189,9 @@ namespace Diyokee {
             string workingDirectory = AppDomain.CurrentDomain.RelativeSearchPath ?? AppDomain.CurrentDomain.BaseDirectory;
 
             if(File.Exists(Path.Combine(workingDirectory, "settings.json"))) {
-                settings = JsonConvert.DeserializeObject<Settings>(await File.ReadAllTextAsync(Path.Combine(workingDirectory, "settings.json"))) ?? new();
+                string json = await File.ReadAllTextAsync(Path.Combine(workingDirectory, "settings.json"));
+                settings = JsonConvert.DeserializeObject<Settings>(json) ?? new();
+                lastSaved = json;
             } else {
                 settings = new();
             }
@@ -216,11 +218,36 @@ namespace Diyokee {
             return settings;
         }
 
-        private readonly Lock lockObj = new();
+        // Static because the settings dialog replaces the running instance with its edited clone, and
+        // both write the same file.
+        private static readonly Lock lockObj = new();
+        private static string? lastSaved;
+
+        // Does nothing when the settings are what was last loaded or saved.
         public async Task Save() {
             lock(lockObj) {
                 string workingDirectory = AppDomain.CurrentDomain.RelativeSearchPath ?? AppDomain.CurrentDomain.BaseDirectory;
-                File.WriteAllText(Path.Combine(workingDirectory, "settings.json"), JsonConvert.SerializeObject(this, Formatting.Indented));
+                string fileName = Path.Combine(workingDirectory, "settings.json");
+                string json = JsonConvert.SerializeObject(this, Formatting.Indented);
+                if(json == lastSaved && File.Exists(fileName)) return;
+
+                // Written beside the real file and then moved over it, so a crash part way through
+                // leaves the previous settings rather than half of the new ones.
+                string tempFileName = fileName + ".tmp";
+                using(FileStream stream = new(tempFileName, FileMode.Create, FileAccess.Write))
+                using(StreamWriter writer = new(stream)) {
+                    // The file holds secrets, so whatever access it was limited to has to carry over.
+                    if(!OperatingSystem.IsWindows() && File.Exists(fileName)) {
+                        File.SetUnixFileMode(tempFileName, File.GetUnixFileMode(fileName));
+                    }
+
+                    writer.Write(json);
+                    writer.Flush();
+                    stream.Flush(true);
+                }
+                File.Move(tempFileName, fileName, true);
+
+                lastSaved = json;
             }
         }
 
