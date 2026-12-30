@@ -239,13 +239,14 @@ public sealed class ConsoleSessions {
     // Which computer a request came from, left on it for the page that is about to be made.
     public const string ComputerItem = "Diyokee.Computer";
 
-    // Middleware, in front of the page, of Blazor's own connection and of the tracks a page sends, so
-    // a computer that is not welcome gets no console and one that reconnects is asked again.
+    // Middleware, in front of the page, of Blazor's own connection, of the tracks a page sends and of its
+    // MIDI controller, so a computer that is not welcome gets no console and one that reconnects is asked again.
     public async Task Guard(HttpContext context, RequestDelegate next) {
         bool blazor = context.Request.Path.StartsWithSegments("/_blazor");
         bool import = context.Request.Path.StartsWithSegments(ImportedTracks.Route);
+        bool midi = context.Request.Path.StartsWithSegments(ClientMidi.Route);
         bool join = context.Request.Path == JoinRoute;
-        if(!blazor && !import && !join && context.Request.Path != "/") {
+        if(!blazor && !import && !midi && !join && context.Request.Path != "/") {
             await next(context);
             return;
         }
@@ -264,7 +265,7 @@ public sealed class ConsoleSessions {
             // The request that carries the circuit lasts as long as the tab is connected. All of Blazor's
             // are counted, rather than that one picked out: context.WebSockets cannot tell this early in
             // the pipeline and always says no, and a browser without WebSockets polls instead.
-            if(blazor) {
+            if(blazor || midi) {
                 using IDisposable? place = Connect(who);
                 if(place != null) await next(context);
                 else context.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -274,14 +275,14 @@ public sealed class ConsoleSessions {
             return;
         }
 
-        if(verdict == Verdicts.NeedsIPv4 && !blazor && !import && IPv4Beside(connection.LocalIpAddress) is string host) {
+        if(verdict == Verdicts.NeedsIPv4 && !blazor && !import && !midi && IPv4Beside(connection.LocalIpAddress) is string host) {
             context.Response.Redirect($"{context.Request.Scheme}://{host}:{connection.LocalPort}/");
             return;
         }
 
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         context.Response.Headers.CacheControl = "no-store";
-        if(blazor || import) return;
+        if(blazor || import || midi) return;
 
         context.Response.ContentType = "text/html; charset=utf-8";
         await context.Response.WriteAsync(verdict switch {

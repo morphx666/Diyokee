@@ -213,12 +213,15 @@ public sealed partial class Mixer {
         lock(pagesGate) pages = [.. pages.Where(p => p != page)];
     }
 
-    // The page the controller works with, or null. The controller is plugged into the computer running
-    // Diyokee, so a page there comes first; then the computer that has been connected longest, and of
-    // several pages on one computer, the one used last.
-    public IConsolePage? MainPage => pages
+    // The page that a controller plugged into the computer running Diyokee works with, or null.
+    public IConsolePage? MainPage => PageFor(ConsoleSessions.ThisComputer);
+
+    // The one that a controller on the given computer works with. A page there comes first, being what
+    // its user is looking at; then the computer that has been connected longest, and of several pages on
+    // one computer, the one used last.
+    public IConsolePage? PageFor(string computer) => pages
         .Where(p => p.IsThere)
-        .OrderBy(p => p.Computer == ConsoleSessions.ThisComputer ? 0 : 1)
+        .OrderBy(p => p.Computer == computer ? 0 : 1)
         .ThenBy(p => p.Turn)
         .ThenByDescending(p => p.LastUsed)
         .FirstOrDefault();

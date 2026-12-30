@@ -4,6 +4,7 @@
 @using Un4seen.Bass
 @inject IDbContextFactory<CacheDbContext> CacheDbContextFactory;
 @inject IJSRuntime JS
+@inject ConsoleConnection Connection
 @implements IDisposable
 
 <ModalDialog Title="Settings" Buttons="dlgButtons" @ref="dialog" Movable=true>
@@ -633,8 +634,16 @@
 
             @* ---------------------------------------------------------------- MIDI *@
             <div class="panel @(section == Sections.Midi ? "active" : "")">
+                @if (Connection.Computer != ConsoleSessions.ThisComputer)
+                {
+                    <div class="group">
+                        <div class="group-title">Controller on This Computer</div>
+                        <ClientController />
+                    </div>
+                }
+
                 <div class="group">
-                    <div class="group-title">Controllers</div>
+                    <div class="group-title">@(Connection.Computer == ConsoleSessions.ThisComputer ? "Controllers" : "Controller on the Diyokee Computer, and Mappings")</div>
                     <MidiControllers Settings="settings" MidiProfiles="midiProfiles" @ref="midiControllersComponent" />
                 </div>
             </div>
@@ -1110,6 +1119,7 @@
         // different profile and an edited mapping all take effect here rather than at the next
         // restart. It has to run after the two assignments above, since both are what it reads.
         Program.MidiTools.Start();
+        ClientMidi.ReloadProfiles();
 
         Close();
 

@@ -1137,6 +1137,58 @@ internal static class DeckTest {
         Check("SB3: deck B's cue plays while held", Until(() => b.IsPlaying));
         Send(0x91, 12, 0);
         Check("and stops when let go", Until(() => !b.IsPlaying));
+
+        // ---------------------------------------------------------------- on another computer
+        FakePage theirs = new("192.168.250.8", 2);
+        mixer.Attach(theirs);
+        ClientController client = new(mixer, "192.168.250.8");
+        client.Use("DDJ-SB3", "DDJ-SB3", profiles["DDJ-SB3"]);
+        int heard = 0;
+        client.Heard += (_, _, _, _, _) => heard++;
+
+        client.Receive([0xB6, 23, 0]);
+        Check("a client's controller works the same decks", a.FilterColor == 0 && heard == 1, $"{a.FilterColor}, {heard}");
+        client.Receive([0xB6, 23, 64]);
+        page.Asked = theirs.Asked = null;
+        client.Receive([0x96, 70, 127]);
+        Check("and loads what is selected on its own page", theirs.Asked == a && page.Asked == null);
+        theirs.Asked = null;
+        Send(0x96, 70, 127);
+        Check("while the server's goes on with its page", page.Asked == a && theirs.Asked == null);
+
+        heard = 0;
+        client.Receive([]); client.Receive([0xF8]); client.Receive([0xF0, 1, 0xF7]); client.Receive([23, 64, 1]);
+        client.Receive([0xB6, 200, 1]); client.Receive([0xB6, 23, 64, 0xB6]);
+        Check("what is not from a control is dropped", heard == 0, $"{heard}");
+
+        client.Receive([0x91, 12, 127]);
+        Check("a cue held when the connection goes", Until(() => b.IsPlaying));
+        client.LetGo();
+        Check("is let go", Until(() => !b.IsPlaying));
+
+        client.Receive([0x90, 54, 127]);
+        bool grabbed = a.IsScratching;
+        client.LetGo();
+        Check("and so is the platter", grabbed && Until(() => !a.IsScratching), $"grabbed {grabbed}");
+
+        client.Receive([0x91, 12, 127]); client.Receive([0x91, 12, 0]);
+        Until(() => !b.IsPlaying);
+        b.Play(false);
+        Until(() => b.IsPlaying);
+        client.LetGo();
+        Thread.Sleep(100);
+        Check("what was already released is left alone", b.IsPlaying);
+        b.Stop(false);
+
+        client.Use("DDJ-SB3", "gone", null);
+        client.Receive([0xB6, 23, 0]);
+        Check("with no profile nothing moves", a.FilterColor == 0.5 && !client.HasProfile);
+
+        string[] names = [.. profiles.Values.Select(p => p.Name)];
+        Check("a profile is suggested by the controller's name",
+              ClientMidi.Suggest("DDJ-SB3", names) == "DDJ-SB3" && ClientMidi.Suggest("DDJ-400", names) == "Pioneer DJ DDJ-400"
+              && ClientMidi.Suggest("Unheard of", names) == null && ClientMidi.Suggest("", names) == null,
+              $"{ClientMidi.Suggest("DDJ-SB3", names)}, {ClientMidi.Suggest("DDJ-400", names)}");
     }
 
     static BASS_MIDI_EVENT[] Convert(int status, int data1, int data2) {

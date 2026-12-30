@@ -1,0 +1,142 @@
+@inject ConsoleConnection Connection
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@* The controller plugged into the computer this page is on. Unlike the rest of the settings it is kept by
+   the browser and applies at once: it is about this computer, and there is nothing to undo. *@
+@if(state == null) {
+    <div class="note">Looking for controllers on this computer</div>
+} else if(!state.Supported) {
+    @if(state.Secure) {
+        <div class="note">This browser cannot hand over a MIDI controller. Chrome and Edge can.</div>
+    } else {
+        <div class="note">
+            Browsers only hand over a MIDI controller over https.
+            @if(SecureConsole.Url is string url) {
+                <text>Open <a href="@url">@url</a> in Chrome or Edge instead.</text>
+            } else {
+                <text>Turn on Secure Connection under General first.</text>
+            }
+        </div>
+    }
+} else {
+    <div class="client-head">
+        <label class="client-switch">
+            <input type="checkbox" checked="@state.Enabled" @onchange="e => Switch(e.Value is true)" />
+            <span>Use a controller plugged into this computer</span>
+        </label>
+        <span class="client-status @(Running is { HasProfile: true } ? "running" : "")"><i></i>@Status</span>
+    </div>
+
+    @if(state.Problem != "") {
+        <div class="client-problem">The browser did not allow it: @state.Problem</div>
+    }
+
+    @if(state.Enabled) {
+        @if(!state.Asked) {
+            <div class="note">The browser has to be asked again. <button type="button" class="client-link" @onclick="() => Switch(true)">Ask it</button></div>
+        } else {
+            <div class="field">
+                <label for="client-midi-device">Controller</label>
+                <div class="select-container">
+                    <select id="client-midi-device" value="@state.Name" @onchange="e => ChooseInput(e.Value as string ?? string.Empty)">
+                        @if(!state.Inputs.Contains(state.Name)) {
+                            <option value="@state.Name">@(state.Name != "" ? $"{state.Name} (not connected)" : state.Inputs.Length == 0 ? "(no controllers found)" : "(choose one)")</option>
+                        }
+                        @foreach(string input in state.Inputs) {
+                            <option value="@input">@input</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="field">
+                <label for="client-midi-profile">Profile</label>
+                <div class="select-container">
+                    <select id="client-midi-profile" value="@state.Profile" @onchange="e => Choose(state.Name, e.Value as string ?? string.Empty)">
+                        @if(!Profiles.Contains(state.Profile)) {
+                            <option value="@state.Profile">@(state.Profile == "" ? "(choose one)" : $"{state.Profile} (missing)")</option>
+                        }
+                        @foreach(string profile in Profiles) {
+                            <option value="@profile">@profile</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="note">Applies right away, in this browser only. For scratching, a network cable is better than Wi-Fi.</div>
+        }
+    }
+}
+
+@code {
+    public sealed class BrowserState {
+        public bool Supported { get; set; }
+        public bool Secure { get; set; }
+        public string Problem { get; set; } = "";
+        public bool Asked { get; set; }
+        public string[] Inputs { get; set; } = [];
+        public bool Enabled { get; set; }
+        public string Name { get; set; } = "";
+        public string Profile { get; set; } = "";
+    }
+
+    private BrowserState? state;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<ClientController>? self;
+    private bool disposed;
+
+    // The saved ones: a profile being made in the dialog is not in use until then.
+    private static string[] Profiles => [.. Program.MidiControllersProfiles.Select(p => p.Name)];
+
+    private Diyokee.ClientController? Running => ClientMidi.Of(Connection.Computer);
+
+    private string Status => state switch {
+        { Enabled: false } => "Off",
+        _ when Running is { } running => running.HasProfile ? "In use" : "No profile",
+        _ => "Not connected"
+    };
+
+    protected override void OnInitialized() => ClientMidi.Changed += HandleChanged;
+    private void HandleChanged() => InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if(!firstRender) return;
+        try {
+            self = DotNetObjectReference.Create(this);
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/ClientController.razor.js");
+            await ShowState(await module.InvokeAsync<BrowserState>("watch", self));
+        } catch(Exception ex) when(ex is JSDisconnectedException or OperationCanceledException) {
+        }
+    }
+
+    [JSInvokable]
+    public async Task ShowState(BrowserState shown) {
+        state = shown;
+        if(disposed) return;
+        StateHasChanged();
+
+        // With one controller there is nothing to choose.
+        if(state is { Enabled: true, Name: "", Inputs: [string only] }) await ChooseInput(only);
+    }
+
+    private async Task Switch(bool on) {
+        if(on) await Call("turnOn");
+        else await Call("choose", false, state!.Name, state.Profile);
+    }
+
+    private Task ChooseInput(string input) => Choose(input, ClientMidi.Suggest(input, Profiles) ?? state!.Profile);
+    private Task Choose(string input, string profile) => Call("choose", true, input, profile);
+
+    private async Task Call(string function, params object?[] args) {
+        try {
+            if(module != null) await module.InvokeVoidAsync(function, args);
+        } catch(Exception ex) when(ex is JSDisconnectedException or OperationCanceledException) {
+        }
+    }
+
+    public async ValueTask DisposeAsync() {
+        disposed = true;
+        ClientMidi.Changed -= HandleChanged;
+        await Call("unwatch");
+        self?.Dispose();
+    }
+}

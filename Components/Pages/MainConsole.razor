@@ -518,6 +518,10 @@
         if(firstRender) {
             Mixer.Attach(this);
             Program.MidiTools.StartIfIdle();
+            if(Connection.Computer != ConsoleSessions.ThisComputer) {
+                IJSObjectReference midi = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/ClientController.razor.js");
+                await midi.InvokeVoidAsync("start");
+            }
 
             SetMediaProviders();
             shouldRender = true;

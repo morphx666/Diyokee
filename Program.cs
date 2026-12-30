@@ -104,6 +104,7 @@ internal class Program {
         app.UseAntiforgery();
         app.MapStaticAssets();
         app.MapPost(ImportedTracks.Route, ImportedTracks.Handle);
+        app.Map(ClientMidi.Route, ((IEndpointRouteBuilder)app).CreateApplicationBuilder().UseWebSockets().Use((HttpContext context, RequestDelegate _) => ClientMidi.Handle(context)).Build());
 
         app.MapRazorComponents<App>()
             .AddInteractiveServerRenderMode();

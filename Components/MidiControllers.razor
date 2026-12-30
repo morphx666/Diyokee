@@ -82,7 +82,7 @@
         }
     </div>
 
-    <div class="map-board @(MidiDevices.Length == 0 ? "disabled" : "")">
+    <div class="map-board @(MidiDevices.Length == 0 && ClientMidi.Of(Connection.Computer) == null ? "disabled" : "")">
         @{
             var consoleGroups = ConsoleGroups().Where(g => g.Rows.Any()).ToList();
             var deckGroups = DeckGroups().Where(g => g.Rows.Any()).ToList();
@@ -226,6 +226,8 @@
         if(MidiProfiles.Count > 0) {
             selectedProfile = MidiProfiles.FirstOrDefault(p => p.Name == Settings.MidiProfileName) ?? MidiProfiles[0];
             Program.MidiTools.OnMidiEvent += MidiEventsHandler;
+            ClientMidi.OnMidiEvent += MidiEventsHandler;
+            ClientMidi.Changed += HandleClientsChanged;
             Connection.Lost += HandleConnectionLost;
             InvokeAsync(StateHasChanged);
         }
@@ -264,6 +266,9 @@
     private IDisposable? midiPause;
 
     private void HandleConnectionLost() => InvokeAsync(StopListening);
+
+    // The board can be used once there is a controller to learn from.
+    private void HandleClientsChanged() => InvokeAsync(StateHasChanged);
 
     private void ListenForMidiEvent(string propertyName, object section, string sectionName) {
         isListening = true;
@@ -420,6 +425,8 @@
     // kept allocating a mapping and requesting a re-render of a component that was no longer shown.
     public void Dispose() {
         Program.MidiTools.OnMidiEvent -= MidiEventsHandler;
+        ClientMidi.OnMidiEvent -= MidiEventsHandler;
+        ClientMidi.Changed -= HandleClientsChanged;
         Connection.Lost -= HandleConnectionLost;
         midiPause?.Dispose();
         midiPause = null;

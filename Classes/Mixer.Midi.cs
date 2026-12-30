@@ -44,7 +44,7 @@ public sealed partial class Mixer {
     // A note and an ordinary CC both carry it in the high byte. A button sent on one of the CCs
     // BASS gives its own event type - CC 10 arrives as MIDI_EVENT_PAN, for one - carries it in
     // param outright, so reading the high byte there gives 0 and every press looks like a release.
-    private static int MidiVelocity(BASS_MIDI_EVENT midiEvent) {
+    internal static int MidiVelocity(BASS_MIDI_EVENT midiEvent) {
         return midiEvent.eventtype is BASSMIDIEvent.MIDI_EVENT_NOTE or BASSMIDIEvent.MIDI_EVENT_CONTROL
                 ? (midiEvent.param >> 8) & 0xFF
                 : midiEvent.param;
@@ -127,17 +127,21 @@ public sealed partial class Mixer {
     }
 
     // Called by the MIDI driver, which an exception must not reach: it would end the application.
-    public void HandleMidiEvent(string propertyName, string section, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, double timestamp) {
+    public void HandleMidiEvent(string propertyName, string section, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, double timestamp) =>
+        HandleMidiEvent(propertyName, section, mapping, midiEvent, ConsoleSessions.ThisComputer);
+
+    // The same from a controller on the given computer.
+    public void HandleMidiEvent(string propertyName, string section, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, string computer) {
         try {
-            Act(propertyName, section, mapping, midiEvent);
+            Act(propertyName, section, mapping, midiEvent, computer);
         } catch(Exception ex) {
             Program.Logger.LogError(ex, $"Could not act on a MIDI event ({propertyName})");
         }
     }
 
-    private void Act(string propertyName, string section, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent) {
+    private void Act(string propertyName, string section, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, string computer) {
         if(Volatile.Read(ref learning) > 0) return;
-        IConsolePage? console = MainPage;
+        IConsolePage? console = PageFor(computer);
 
         bool snap = console?.Snap ?? true;
 
