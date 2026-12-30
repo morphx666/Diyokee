@@ -63,72 +63,65 @@
                 <div class="group">
                     <div class="group-title">Stream</div>
 
-                    @if (Runtime.Platform == Runtime.Platforms.MacApple)
+                    <div class="stream-head">
+                        <div class="field">
+                            <InputCheckbox id="stream-enabled" @bind-value="settings.Encoder.Enabled" />
+                            <label for="stream-enabled">Stream the master output, with a page to listen on</label>
+                        </div>
+                        <span class="stream-status @StreamEncoder.State.ToString().ToLowerInvariant()"><i></i>@StreamStatusText</span>
+                    </div>
+
+                    @if (StreamEncoder.State == StreamEncoder.States.Failed)
                     {
-                        <div class="note">The MP3 encoder isn't available on Apple silicon Macs, so Diyokee can't stream from this computer.</div>
+                        <div class="stream-problem">@StreamEncoder.Error.</div>
                     }
-                    else
-                    {
-                        <div class="stream-head">
-                            <div class="field">
-                                <InputCheckbox id="stream-enabled" @bind-value="settings.Encoder.Enabled" />
-                                <label for="stream-enabled">Serve the master output as an MP3 stream</label>
-                            </div>
-                            <span class="stream-status @StreamEncoder.State.ToString().ToLowerInvariant()"><i></i>@StreamStatusText</span>
-                        </div>
 
-                        @if (StreamEncoder.State == StreamEncoder.States.Failed)
-                        {
-                            <div class="stream-problem">@StreamEncoder.Error.</div>
-                        }
-
-                        <div class="stream-grid @(settings.Encoder.Enabled ? "" : "dimmed")">
-                            <span class="stream-label">Quality</span>
-                            <div class="segmented" role="radiogroup" aria-label="Bitrate">
-                                @foreach (int bitrate in StreamBitrates)
-                                {
-                                    <button type="button" role="radio" aria-checked="@(settings.Encoder.Bitrate == bitrate ? "true" : "false")"
-                                            class="@(settings.Encoder.Bitrate == bitrate ? "on" : "")" @onclick="() => settings.Encoder.Bitrate = bitrate">@bitrate</button>
-                                }
-                                <span class="unit">kbps</span>
-                            </div>
-
-                            <label class="stream-label" for="stream-port">Port</label>
-                            <div class="stream-endpoint">
-                                <InputNumber id="stream-port" min="1" max="65535" @bind-value="settings.Encoder.Port" />
-                                <label class="stream-label" for="stream-mount">Mount point</label>
-                                <span class="mount">
-                                    <span class="slash">/</span>
-                                    <InputText id="stream-mount" placeholder="stream" @bind-value="settings.Encoder.Url" />
-                                </span>
-                            </div>
-
-                            @if (StreamPortProblem is string problem)
+                    <div class="stream-grid @(settings.Encoder.Enabled ? "" : "dimmed")">
+                        <span class="stream-label">Quality</span>
+                        <div class="segmented" role="radiogroup" aria-label="Bitrate">
+                            @foreach (int bitrate in StreamBitrates)
                             {
-                                <span></span>
-                                <div class="stream-problem">@problem</div>
+                                <button type="button" role="radio" aria-checked="@(settings.Encoder.Bitrate == bitrate ? "true" : "false")"
+                                        class="@(settings.Encoder.Bitrate == bitrate ? "on" : "")" @onclick="() => settings.Encoder.Bitrate = bitrate">@bitrate</button>
                             }
-
-                            <span class="stream-label">Listen at</span>
-                            <div class="stream-urls">
-                                @foreach (var (where, url) in StreamUrls)
-                                {
-                                    <div class="stream-url">
-                                        <span class="where">@where</span>
-                                        <code>@url</code>
-                                        <button type="button" title="Copy the address" @onclick="() => CopyStreamUrl(url)">
-                                            <i class="fa-solid @(copiedStreamUrl == url ? "fa-check" : "fa-copy")"></i>
-                                        </button>
-                                    </div>
-                                }
-                                <div class="note">Any media player can open these. Other devices may need the port allowed through this computer's firewall.</div>
-                            </div>
+                            <span class="unit">kbps</span>
                         </div>
 
-                        @if (StreamChanged)
+                        <label class="stream-label" for="stream-port">Port</label>
+                        <div class="stream-endpoint">
+                            <InputNumber id="stream-port" min="1" max="65535" @bind-value="settings.Encoder.Port" />
+                            <label class="stream-label" for="stream-mount">Mount point</label>
+                            <span class="mount">
+                                <span class="slash">/</span>
+                                <InputText id="stream-mount" placeholder="stream" @bind-value="settings.Encoder.Url" />
+                            </span>
+                        </div>
+
+                        @if (StreamPortProblem is string portProblem)
                         {
-                            <div class="stream-pending"><i class="fa-solid fa-circle-info"></i> Applies when you save. Anyone listening will need to reconnect.</div>
+                            <span></span>
+                            <div class="stream-problem">@portProblem</div>
                         }
+
+                        <span class="stream-label">Listen at</span>
+                        <div class="stream-urls">
+                            @foreach (var (where, url) in StreamUrls)
+                            {
+                                <div class="stream-url">
+                                    <span class="where">@where</span>
+                                    <code>@url</code>
+                                    <button type="button" title="Copy the address" @onclick="() => CopyStreamUrl(url)">
+                                        <i class="fa-solid @(copiedStreamUrl == url ? "fa-check" : "fa-copy")"></i>
+                                    </button>
+                                </div>
+                            }
+                            <div class="note">Share the page: it has a player and shows what is playing, and nothing else of Diyokee can be reached from it. Privacy Mode applies there too. Other devices may need the port allowed through this computer's firewall.</div>
+                        </div>
+                    </div>
+
+                    @if (StreamChanged)
+                    {
+                        <div class="stream-pending"><i class="fa-solid fa-circle-info"></i> Applies when you save. Anyone listening will need to reconnect.</div>
                     }
                 </div>
             </div>
@@ -1100,12 +1093,14 @@
     {
         get
         {
-            string path = $":{settings.Encoder.Port}/{NormalizeMountPoint(settings.Encoder.Url)}";
+            string port = $":{settings.Encoder.Port}/";
             // 127.0.0.1 rather than localhost: Firefox would not play the stream from localhost
             // (it answers there - curl gets it over ::1), and an address is exempt from whatever
             // a browser does to that name, such as upgrading it to https.
-            yield return ("This computer", $"http://127.0.0.1{path}");
-            if (networkHost is not null) yield return ("Your network", $"http://{networkHost}{path}");
+            yield return ("This computer", $"http://127.0.0.1{port}");
+            if (networkHost is not null) yield return ("Your network", $"http://{networkHost}{port}");
+            // The bare audio. The page's own address is no use to a media player.
+            yield return ("Media players", $"http://{networkHost ?? "127.0.0.1"}{port}{NormalizeMountPoint(settings.Encoder.Url)}");
         }
     }
 

@@ -84,6 +84,12 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- The page Classes/StreamServer.cs serves. Embedded rather than in wwwroot, which the console
+		     would serve as well, on a port where the page does not work. -->
+		<EmbeddedResource Include="StreamPage\**" LogicalName="StreamPage/%(Filename)%(Extension)" />
+	</ItemGroup>
+
+	<ItemGroup>
 	  <EmbeddedResource Update="Properties\Resources.resx">
 	    <Generator>ResXFileCodeGenerator</Generator>
 	    <LastGenOutput>Resources.Designer.cs</LastGenOutput>

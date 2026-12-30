@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Diyokee live</title>
+    <link rel="icon" href="/_page/icon.png">
+    <link rel="stylesheet" href="/_page/page.css">
+    <style>:root { /*theme*/ }</style>
+</head>
+<body data-mount="{{mount}}" data-state="stopped">
+    <header>
+        <span class="brand"><img src="/_page/icon.png" alt="" width="26" height="26">Diyokee</span>
+        <span class="air" id="air"><i></i><span id="air-text">Connecting</span></span>
+    </header>
+
+    <main>
+        <div id="decks"></div>
+        <p id="empty" hidden></p>
+        <p class="sr-only" id="announce" aria-live="polite"></p>
+    </main>
+
+    <footer>
+        <button type="button" id="play">
+            <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>
+            <span id="play-text">Listen live</span>
+        </button>
+        <label class="volume">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4.5v-15L8 9zM16 8.2v7.6a4.4 4.4 0 0 0 0-7.6z"/></svg>
+            <span class="sr-only">Volume</span>
+            <input type="range" id="volume" min="0" max="1" step="0.01" value="1">
+        </label>
+        <p class="direct">In a media player <a id="direct" href="/{{mount}}"></a></p>
+    </footer>
+
+    <audio id="audio" preload="none"></audio>
+
+    <template id="deck">
+        <section class="deck">
+            <div class="deck-body">
+                <div class="deck-head">
+                    <div class="names">
+                        <h2 class="title"></h2>
+                        <p class="artist"></p>
+                        <p class="album"></p>
+                    </div>
+                    <dl>
+                        <div class="bpm"><dt>BPM</dt><dd></dd></div>
+                        <div class="key"><dt>Key</dt><dd></dd></div>
+                    </dl>
+                </div>
+                <div class="wave" aria-hidden="true">
+                    <canvas class="ahead"></canvas>
+                    <canvas class="played"></canvas>
+                    <i class="head"></i>
+                </div>
+                <div class="times" aria-hidden="true"><span class="elapsed"></span><span class="length"></span></div>
+            </div>
+        </section>
+    </template>
+
+    <script src="/_page/page.js"></script>
+</body>
+</html>

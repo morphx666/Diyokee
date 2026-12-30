@@ -3,7 +3,6 @@
 @using Un4seen.Bass.AddOn.Midi
 @using static Diyokee.Settings
 @inject IJSRuntime JS
-@inject SessionState session
 @implements IDisposable
 
 @page "/"
@@ -201,8 +200,6 @@
         });
         selectedFolder = folder;
         shouldRender = true;
-
-        session.Set(nameof(selectedFolder), folder);
     }
 
     private void SelectedFileChanged(DFile file) {
@@ -211,8 +208,6 @@
 
         if(player1!.File?.Filename == file.Filename) player1File = selectedFile;
         if(player2!.File?.Filename == file.Filename) player2File = selectedFile;
-
-        session.Set(nameof(selectedFile), file);
     }
 
     // Shift suppresses beat snapping while it is held. It used to be written only here, so
@@ -831,17 +826,6 @@
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if(firstRender) {
             SetMediaProviders();
-
-            await Task.Delay(500);
-
-            string? folder = session.Get<string>(nameof(selectedFolder));
-            if(folder != null && folder != "") {
-                SelectedFolderChanged(folder);
-                await InvokeAsync(StateHasChanged);
-            }
-
-            DFile? file = session.Get<DFile>(nameof(selectedFile));
-            if(file != null) filesComponent?.ChangeSelectedFile(file);
 
             while(true) {
                 await Task.Delay(250);
