@@ -51,15 +51,9 @@ internal class Program {
         }
 
         builder.Services.AddHttpContextAccessor();
-        builder.Services.AddDistributedMemoryCache();
-        builder.Services.AddSession(options => {
-            options.Cookie.HttpOnly = true;
-            options.Cookie.IsEssential = true;
-        });
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddServerSideBlazor();
         builder.Services.AddScoped<UiBusyState>();
-        builder.Services.AddSingleton<SessionState>();
 
 #if DEBUG
         builder.Services.AddSassCompiler();

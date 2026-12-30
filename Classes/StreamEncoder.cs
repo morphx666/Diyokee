@@ -136,8 +136,8 @@ namespace Diyokee {
         }
 
         // How loud a deck is in the stream, 0 to 1: the volume its splitter was given on the speakers
-        // the stream is taken from. Asked of the mixer, not of the deck's faders, because after a
-        // browser refresh those are drawn afresh while the audio carries on as it was.
+        // the stream is taken from. Asked of the mixer rather than worked out from the faders, so it
+        // is what is heard.
         public static double LevelOf(int splitter) {
             int channels = mixerChannels;
             int inputs = Bass.BASS_ChannelGetInfo(splitter)?.chans ?? 0;

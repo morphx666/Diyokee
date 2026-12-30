@@ -1,7 +1,6 @@
 @using Diyokee
 @using Diyokee.MediaProviders
 @using System.Runtime.InteropServices
-@using Newtonsoft.Json
 @using System.Threading.Tasks
 @using Un4seen.Bass
 @using Un4seen.Bass.AddOn.Fx
@@ -9,7 +8,6 @@
 @using static Diyokee.DFile
 @using static Diyokee.Settings
 @inject IJSRuntime JS
-@inject SessionState session
 @inject UiBusyState Busy
 @implements IDisposable
 
@@ -162,66 +160,66 @@
     private string lastFilename = "";
     private int selectedTab = 0;
 
-    [JsonProperty] private int masterHandle = 0;
-    [JsonProperty] private int streamHandle = 0;
-    [JsonProperty] private int tempoHandle = 0;
-    [JsonProperty] private int eqHandle = 0;
-    [JsonProperty] private List<int> splitterStreams = [];
-    [JsonProperty] private int masterSplitterHandle = 0;
-    [JsonProperty] private int gainHandle = 0;
-    [JsonProperty] private int pitchHandle = 0;
+    private int masterHandle = 0;
+    private int streamHandle = 0;
+    private int tempoHandle = 0;
+    private int eqHandle = 0;
+    private List<int> splitterStreams = [];
+    private int masterSplitterHandle = 0;
+    private int gainHandle = 0;
+    private int pitchHandle = 0;
 
     // The effects' tail stream split into the same outputs, parallel to splitterStreams and given
     // the same matrices. Playing only while the deck is stopped and a delay or reverb is still
     // ringing; see DeckEffects. Empty in MinimalMode, which has no effects.
-    [JsonIgnore] private List<int> tailSplitters = [];
+    private List<int> tailSplitters = [];
 
     // The volume fader, applied on the engine's stream instead of in the mixer matrix. Only built
     // for a deck carrying a metronome, so the click can be added after the fader and keep a level
     // of its own; 0 everywhere else, and then the matrix applies the fader as it always has.
-    [JsonProperty] private int faderHandle = 0;
+    private int faderHandle = 0;
 
-    [JsonProperty] private BASS_BFX_PEAKEQ eqParams = new();
-    [JsonProperty] private BASS_BFX_VOLUME gain = new();
-    [JsonProperty] private BASS_BFX_PITCHSHIFT pitch = new();
+    private BASS_BFX_PEAKEQ eqParams = new();
+    private BASS_BFX_VOLUME gain = new();
+    private BASS_BFX_PITCHSHIFT pitch = new();
 
     // Owns the playhead. streamHandle is this engine's stream, sitting where the BASS_FX reverse
     // stream used to be, so everything downstream of it is unchanged.
-    [JsonIgnore] private ScratchEngine? engine;
+    private ScratchEngine? engine;
 
     // Reverb, delay, flanger and chopper. Outlives the streams - the knobs keep their settings
     // across track loads - and is re-hooked into every chain CreateStreams builds. See DeckEffects.
-    [JsonIgnore] public DeckEffects Effects { get; } = new();
+    public DeckEffects Effects { get; } = new();
 
     // Raised when an effect is switched from somewhere other than the FX panel itself - a MIDI
     // controller - so the panel can light up to match.
     public event Action? FxChanged;
 
-    [JsonProperty] private double trackGain = 1.0;
-    [JsonProperty] public double trackVolume = 1.0;
-    [JsonProperty] public double monitorMix = 1.0;
-    [JsonProperty] public double monitorVolume = 0.0;
-    [JsonProperty] private double crossFaderVolume = 1.0;
-    [JsonProperty] private bool isMono = false;
-    [JsonProperty] private bool sendToMonitor = false;
+    private double trackGain = 1.0;
+    public double trackVolume = 1.0;
+    public double monitorMix = 1.0;
+    public double monitorVolume = 0.0;
+    private double crossFaderVolume = 1.0;
+    private bool isMono = false;
+    private bool sendToMonitor = false;
 
     private Fader? faderVolume;
     private Fader? faderTempo;
     private Waveform? waveform;
     private Waveform? waveformFull;
     private VuMeter? vuMeter;
-    [JsonProperty] public Eq EqControls = null!;
-    [JsonProperty] public Filters FilterControls = null!;
+    public Eq EqControls = null!;
+    public Filters FilterControls = null!;
 
-    [JsonProperty] internal int WaveformWidth { get; set; } = 0;
+    internal int WaveformWidth { get; set; } = 0;
     private double playbackPosition = 0;
     private bool queueAutoSnap = false;
-    [JsonProperty] internal double[] Peaks { get; set; } = [];
-    [JsonProperty] internal double MaxPeak { get; set; } = 1.0;
-    [JsonProperty] private double beatsPerSecond;
-    [JsonProperty] private double secondsPerBeat;
-    [JsonProperty] internal double SecondsToPosX { get; set; } = 0.0;
-    [JsonProperty] private double currentTempoValue;
+    internal double[] Peaks { get; set; } = [];
+    internal double MaxPeak { get; set; } = 1.0;
+    private double beatsPerSecond;
+    private double secondsPerBeat;
+    internal double SecondsToPosX { get; set; } = 0.0;
+    private double currentTempoValue;
     private double tempoRange;
     private double tempoMin = +0.10;
     private double tempoMax = -0.10;
@@ -230,7 +228,7 @@
     private string cacheBpmAdjustment = "";
     private string cacheKeyAdjustment = "";
 
-    [JsonProperty] internal Loop Loop { get; set; } = new();
+    internal Loop Loop { get; set; } = new();
     private (string, double)[] loopSizes = {
         ("¼", 0.25),
         ("½", 0.50),
@@ -245,12 +243,11 @@
     private double jumpSize = 8.0;
     private bool loopJumpLock = true;
 
-    // The beat model. BeatMarkers is the flat view of it that the waveform draws and that
-    // SavePlayerState round-trips; the grid is what every piece of beat ARITHMETIC now asks,
-    // because a single beatsPerSecond cannot answer anything once a track has more than one tempo.
-    [JsonIgnore] private BeatGrid grid = new([], 0, 1);
-    [JsonProperty] internal List<(double X, double Seconds)> BeatMarkers = new();
-    [JsonProperty] private double cuePoint = 0;
+    // The beat model. BeatMarkers is the flat view of it that the waveform draws; the
+    // grid is what every piece of beat ARITHMETIC asks, because a single beatsPerSecond cannot answer anything once a track has more than one tempo.
+    private BeatGrid grid = new([], 0, 1);
+    internal List<(double X, double Seconds)> BeatMarkers = new();
+    private double cuePoint = 0;
 
     private KeyTools keyTools = new();
 
@@ -265,7 +262,7 @@
     [Parameter]
     public PlayerSettings Settings { get; set; } = null!;
 
-    [Parameter, JsonIgnore]
+    [Parameter]
     public Player? OtherPlayer { get; set; } = null;
 
     [Parameter]
@@ -273,7 +270,7 @@
 
     // A click on every grid beat, mixed into this deck's audio. Only the Track Properties preview
     // passes one; it is owned by whoever passes it, so its state outlives a track change here.
-    [Parameter, JsonIgnore]
+    [Parameter]
     public Metronome? Metronome { get; set; }
 
     [CascadingParameter]
@@ -300,9 +297,9 @@
     // extrapolates between readings (Waveform.razor.js), which is what makes the waveform scroll
     // on the display's frame clock instead of jumping once per tick - so the speed matters as
     // much as the position, and the timestamp is what keeps the circuit's jitter out of it.
-    [JsonIgnore] public double HeadPosition { get; private set; }
-    [JsonIgnore] public double HeadRate { get; private set; }
-    [JsonIgnore] public double HeadStampMs { get; private set; }
+    public double HeadPosition { get; private set; }
+    public double HeadRate { get; private set; }
+    public double HeadStampMs { get; private set; }
 
     private static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     public static double ClockMs => clock.Elapsed.TotalMilliseconds;
@@ -334,9 +331,6 @@
 
     // Track position currently being heard. The engine maps the mixer's report of how far into
     // its output stream playback has reached back onto a position in the source file.
-    // Not serialised: it is a live reading, and SavePlayerState would otherwise call into BASS
-    // just to persist a value that is meaningless once restored.
-    [JsonIgnore]
     public double PositionSeconds {
         get {
             if(engine == null || masterSplitterHandle == 0) return 0;
@@ -349,7 +343,6 @@
     // The engine reports the decoded length, which is exact. Some sources cannot report a length
     // at all, in which case fall back to the duration measured during analysis - returning 0 here
     // would disable every loop and block the jog nudges.
-    [JsonIgnore]
     public double LengthSeconds {
         get {
             double fromEngine = engine?.LengthSeconds ?? 0;
@@ -724,7 +717,6 @@
             }
         }
 
-        SavePlayerState();
     }
 
     // Starts and stops the deck in the mixers. Everything that plays or pauses the splitters goes
@@ -798,8 +790,6 @@
         PauseOutputs();
         SeekSeconds(resetToCuePoint ? cuePoint : 0);
         IsPlaying = false;
-
-        SavePlayerState();
     }
 
     public async Task SetTrackVolume(double value) {
@@ -834,7 +824,7 @@
     // How much faster the beat grid says this stretch of the track has to be played to sit on a
     // quantised beat. 1.0 on any track whose grid has not been edited, so nothing changes speed
     // until an anchor says the track drifts.
-    [JsonIgnore] private double warpFactor = 1.0;
+    private double warpFactor = 1.0;
 
     private void ApplyTempo() {
         if(masterSplitterHandle == 0) return;
@@ -1044,7 +1034,7 @@
         if(faderVolume == null) { // FIXME: This fixes a problem when loading the TrackProperties dialog. Why? This wasn't happening before?
             Task.Run(async () => {
                 await Task.Delay(250);
-                LoadFile();
+                if(!disposed) LoadFile();
             });
             return;
         }
@@ -1055,7 +1045,7 @@
             Program.Logger.LogError($"Error creating stream ({r.Message}): {r.Error}");
         }
 
-        if(!MinimalMode) SetLoader();
+        loadedFile = File;
 
         trackGain = Math.Pow(10, (File.HasReplayGain ? File.ReplayGain : -2) / 20.0);
         ApplyTrackVolume(faderVolume!.Value);
@@ -1282,15 +1272,8 @@
     // change; it will glitch for as long as the rebuild takes.
     public static void ApplyAudioDeviceChanges() {
         lock(reconfigureLock) {
-            // A circuit reconnect can leave a disposed Player registered while its replacement has
-            // already adopted the same handles out of SessionState. Rebuilding both would put two
-            // splitters on every mixer and play the deck twice over, so they are deduplicated by
-            // the stream they tap; decks with nothing loaded share handle 0 and rebuild nothing.
             Player[] players;
-            lock(livePlayers) {
-                players = [.. livePlayers.GroupBy(p => p.tempoHandle)
-                                         .Select(g => g.Last())];
-            }
+            lock(livePlayers) players = [.. livePlayers];
 
             foreach(Player p in players) p.ReleaseOutputs();
             Program.ReconcileAudioDevices();
@@ -1355,44 +1338,42 @@
         }
     }
 
+    // The deck goes with the page it is on. Nothing else holds these streams, so left playing they
+    // could not be stopped by anything short of closing the application.
+    private volatile bool disposed;
+
     public void Dispose() {
-        lock(livePlayers) livePlayers.Remove(this);
-        Effects.Detach();
+        lock(reconfigureLock) {      // not in the middle of the outputs being rebuilt
+            disposed = true;
+            waitingForSync = false;
+            IsPlaying = false;       // before the streams go, or MonitorPlayback sees a track that ran out
+            lock(livePlayers) livePlayers.Remove(this);
+            FreeStreams();
+        }
     }
 
     // ---------------------------------------------------------------- the stream's page
 
-    // Who loaded what each deck is playing. Not always the component on screen: refreshing the
-    // console replaces that one while the audio plays on, and the new one is not told the track.
-    // The one that loaded it keeps the track and the playhead, so it is kept here until another
-    // track goes on the deck.
-    private static readonly List<Player> loaders = [];
     private DFile? loadedFile;
-
-    private void SetLoader() {
-        loadedFile = File;
-        lock(loaders) {
-            loaders.RemoveAll(p => p.Settings.Name == Settings.Name);
-            loaders.Add(this);
-        }
-    }
 
     // The decks the stream's listeners can hear, in deck order.
     public static List<NowPlaying.Deck> DecksOnAir() {
         Player[] players;
-        lock(loaders) players = [.. loaders];
+        lock(livePlayers) players = [.. livePlayers];
 
         List<NowPlaying.Deck> decks = [];
         PlayerSettings[] slots = Program.Settings.Playback.Players;
         for(int slot = 0; slot < slots.Length; slot++) {
-            NowPlaying.Deck? deck = players.FirstOrDefault(p => p.Settings.Name == slots[slot].Name)?.OnAir(slot, slots[slot].Color);
+            // More than one browser can have the console open, each with decks of its own.
+            NowPlaying.Deck? deck = players.Where(p => !p.MinimalMode && p.Settings?.Name == slots[slot].Name)
+                                           .Select(p => p.OnAir(slot, slots[slot].Color))
+                                           .FirstOrDefault(d => d != null);
             if(deck != null) decks.Add(deck);
         }
         return decks;
     }
 
-    // Whether the deck is playing and how loud is asked of the mixer, which is right whichever
-    // component last touched it.
+    // Whether the deck is playing and how loud is asked of the mixer, which is what is heard.
     private NowPlaying.Deck? OnAir(int slot, string color) {
         // File is what was last asked for, which a playing deck may have refused (LockOnPlay). The
         // same track is taken from it all the same, for having any edits made since.
@@ -1719,7 +1700,7 @@
     // or a grid that is at least as new as the markers, never markers newer than the grid.
     // The live grid, for the waveform and the beat grid editor. Read-only to them: anchors are
     // edited on File.BeatGridMarkers and the grid is rebuilt from those.
-    [JsonIgnore] public BeatGrid Grid => grid;
+    public BeatGrid Grid => grid;
 
     // Set by the beat grid editor in Track Properties. On a normal deck these stay false, so the
     // main console keeps exactly the waveform and the platter it has always had.
@@ -2069,7 +2050,7 @@
     private async Task MonitorBeats() {
         double threshold = 0.01;
         int interval = 0;
-        while(true) {
+        while(!disposed) {
             await Task.Delay(1);
 
             if(masterSplitterHandle == 0) continue;
@@ -2137,8 +2118,9 @@
         int intervals = 0;
         int delay = 30;
 
-        while(true) {
+        while(!disposed) {
             await Task.Delay(delay);
+            if(disposed) break;
 
             UpdateWarp();
             ReleaseIdleJog();
@@ -2214,61 +2196,6 @@
         // This is just a placeholder to avoid the deprecation warning about using inline JavaScript: ondragover="event.preventDefault()"
     }
 
-    private void SavePlayerState() {
-        try {
-            session.Set($"Player-{Settings.Name}", JsonConvert.SerializeObject(this));
-        } catch(Exception ex) {
-            Program.Logger.LogError($"Error saving player state: {ex.Message}");
-        }
-    }
-
-    private void RestorePlayerState() {
-        string? playerJson = session.Get<string>($"Player-{Settings.Name}");
-        if(playerJson != null) {
-            Player? p = JsonConvert.DeserializeObject<Player>(playerJson);
-            if(p != null) {
-                masterHandle = p.masterHandle;
-                streamHandle = p.streamHandle;
-                tempoHandle = p.tempoHandle;
-                eqHandle = p.eqHandle;
-                splitterStreams = p.splitterStreams;
-                masterSplitterHandle = p.masterSplitterHandle;
-                gainHandle = p.gainHandle;
-
-                eqParams = p.eqParams;
-                gain = p.gain;
-                trackGain = p.trackGain;
-
-                if(p.File != null) {
-                    lastFilename = "";
-                    File = p.File;
-                }
-
-                EqControls = p.EqControls;
-                FilterControls = p.FilterControls;
-
-                crossFaderVolume = p.crossFaderVolume;
-                Loop = p.Loop;
-                // The engine holds the Loop by reference, so it has to be pointed at the restored
-                // instance rather than the one it was constructed with.
-                if(engine != null) engine.Loop = Loop;
-                WaveformWidth = p.WaveformWidth;
-                Peaks = p.Peaks;
-                MaxPeak = p.MaxPeak;
-                beatsPerSecond = p.beatsPerSecond;
-                secondsPerBeat = p.secondsPerBeat;
-                SecondsToPosX = p.SecondsToPosX;
-                BeatMarkers = p.BeatMarkers;
-                // The grid is not serialised - it is derived - so it has to be rebuilt from the
-                // file that came back, or every beat calculation would run against an empty one.
-                if(p.File != null) grid = BeatGrid.FromFile(p.File, p.SecondsToPosX);
-                cuePoint = p.cuePoint;
-                IsPlaying = p.IsPlaying;
-                isMono = p.isMono;
-            }
-        }
-    }
-
     protected override void OnInitialized() {
         base.OnInitialized();
 
@@ -2298,8 +2225,6 @@
                     await Task.Yield();
                     LoadFile();
                 }
-
-                SavePlayerState();
             }
         }
     }
@@ -2315,8 +2240,6 @@
                 loopJumpLock = Settings.LoopJumpLock;
                 loopSize = Settings.LoopSize;
                 jumpSize = Settings.JumpSize;
-
-                RestorePlayerState();
             }
 
             await InvokeAsync(StateHasChanged);
