@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.WebSockets;
 using Diyokee;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Un4seen.Bass;
 using Un4seen.Bass.AddOn.Fx;
@@ -594,6 +598,65 @@ internal static class DeckTest {
         var refused = Ask("192.168.250.9", "/");
         Check("another gets a plain page saying why", !refused.Reached && refused.Status == 403 && refused.Body.Contains("already in use") && refused.Body.Contains("Try again"));
         Check("and no way round it", !Ask("192.168.250.9", "/_blazor/negotiate").Reached && !Ask("203.0.113.9", "/").Reached);
+
+        RealConnections(server);
+    }
+
+    // The same through a real server and a real connection, wired as Program.cs has it: the door stands in
+    // front of whatever sets WebSockets up, so it cannot ask about them. It did once, was always told
+    // no, and let a second computer take the decks from the first five seconds after it had connected.
+    static void RealConnections(IPAddress server) {
+        Clock clock = new();
+        ConsoleSessions sessions = new(clock);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        using var app = builder.Build();
+        app.Use((http, next) => {
+            http.Connection.RemoteIpAddress = IPAddress.Parse(http.Request.Query["from"].ToString());
+            http.Connection.LocalIpAddress = server;
+            return next(http);
+        });
+        app.Use(sessions.Guard);
+        app.UseWebSockets();
+        TaskCompletionSource polled = new(), endPoll = new();
+        app.Run(async http => {
+            if(http.WebSockets.IsWebSocketRequest) {
+                using WebSocket socket = await http.WebSockets.AcceptWebSocketAsync();
+                try { await socket.ReceiveAsync(new byte[16], CancellationToken.None); } catch(WebSocketException) { }
+            } else if(http.Request.Query.ContainsKey("poll")) {
+                polled.SetResult();
+                await endPoll.Task;
+            }
+        });
+        app.StartAsync().Wait();
+        int port = new Uri(app.Urls.First()).Port;
+        using HttpClient web = new();
+        int Get(string from) => (int)web.GetAsync($"http://127.0.0.1:{port}/?from={from}").Result.StatusCode;
+        const string first = "192.168.250.7", second = "192.168.250.8";
+
+        try {
+            int opened = Get(first);
+            ClientWebSocket page = new();
+            page.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/_blazor?from={first}"), CancellationToken.None).Wait();
+            clock.Now += TimeSpan.FromHours(1);
+            Check("an open page keeps its computer's place for as long as it is connected", opened == 200 && Get(second) == 403 && Get(first) == 200);
+            clock.Now += TimeSpan.FromHours(1);
+            Check("and goes on keeping it", Get(second) == 403);
+            page.Abort();
+            Check("until it goes", Until(() => { clock.Now += ConsoleSessions.Grace; return Get(second) == 200; }));
+
+            clock.Now += ConsoleSessions.Grace;
+            Task poll = web.GetAsync($"http://127.0.0.1:{port}/_blazor?poll&from={first}");
+            polled.Task.Wait(5000);
+            clock.Now += TimeSpan.FromHours(1);
+            Check("so does one whose browser cannot use WebSockets", Get(second) == 403);
+            endPoll.SetResult();
+            poll.Wait(5000);
+        } finally {
+            endPoll.TrySetResult();
+            app.StopAsync(new CancellationTokenSource(2000).Token).Wait();
+        }
     }
 
     // A click on every beat over a quiet tone, with the analysis the file browser would have done.

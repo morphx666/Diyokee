@@ -175,8 +175,10 @@ public sealed class ConsoleSessions {
         Verdicts verdict = Enter(connection.RemoteIpAddress, connection.LocalIpAddress, out string who);
 
         if(verdict == Verdicts.Welcome) {
-            // The request that carries the circuit lasts as long as the tab is connected.
-            if(blazor && (context.WebSockets.IsWebSocketRequest || HttpMethods.IsConnect(context.Request.Method))) {
+            // The request that carries the circuit lasts as long as the tab is connected. All of Blazor's
+            // are counted, rather than that one picked out: context.WebSockets cannot tell this early in
+            // the pipeline and always says no, and a browser without WebSockets polls instead.
+            if(blazor) {
                 using IDisposable? place = Connect(who);
                 if(place != null) await next(context);
                 else context.Response.StatusCode = StatusCodes.Status403Forbidden;
