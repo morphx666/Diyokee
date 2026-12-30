@@ -9,7 +9,13 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<div class="files-container">
+@* data-import makes this a place to drop files from a computer. It says which folder of the provider
+   they go to: the one being shown. Dropbox takes none, and says so. *@
+<div class="files-container"
+     data-import="@RelativePath"
+     data-import-provider="@Provider?.Id"
+     data-drop="@(Provider is MediaProviderLocal ? "open" : "denied")"
+     data-drop-label="@ImportLabel">
     <div class="spinner" style="@(providerIsBusy ? "" : "display: none")">
         <img src="@Assets["/images/spinner.png"]" />
     </div>
@@ -203,15 +209,7 @@
 
         analyzedFilesCount = 0;
         analyzingTask = Task.Run(async () => {
-            // One pass at a time in the whole application, not just in this list: a page that is
-            // reloaded starts over while the pass of the one before it is still finishing its last
-            // file, and two passes over a new folder would both insert its tracks.
-            await analysis.WaitAsync(cancellationToken);
-            try {
-                await AnalyzeListedFiles(cancellationToken);
-            } finally {
-                analysis.Release();
-            }
+            await AnalyzeListedFiles(cancellationToken);
         }, cancellationToken);
 
         if(files.Count > 0 && selectedFile == "") {
@@ -220,13 +218,36 @@
         }
     }
 
+    // One track at a time in the whole application, not just in this list: a page that is reloaded
+    // starts over while the pass of the one before it is still finishing its last track, and two
+    // that both miss a track in the cache would both insert it. Not held for the whole pass, or a
+    // track dropped on a deck would wait for a folder of hundreds.
     private static readonly SemaphoreSlim analysis = new(1, 1);
+
+    // A new track is in the cache by the time the lock is let go, for the next one to find.
+    private async Task Analyze(DFile file, CacheDbContext cache, CancellationToken cancellationToken) {
+        await analysis.WaitAsync(cancellationToken);
+        try {
+            await AnalyzeFile(file, cache, false);
+            await cache.SaveChangesAsync(CancellationToken.None);
+        } catch(Exception ex) {
+            // One bad file is no reason to give up on the rest of the folder.
+            Program.Logger.LogError($"Error analyzing {file.Filename}: {ex.Message}");
+            file.IsValid = false;
+        } finally {
+            cache.ChangeTracker.Clear();        // or every save would go over all the tracks before it
+            analysis.Release();
+        }
+        if(!file.IsValid && file.Title == "") file.Title = Path.GetFileName(file.Filename);     // not a blank row
+        file.IsPlaceholder = false;
+    }
 
     private volatile bool disposed;
 
-    // The pass stops after the file it is on, and saves what it has.
+    // The pass stops after the file it is on.
     public void Dispose() {
         disposed = true;
+        self?.Dispose();
         try {
             cancellationTokenSource?.Cancel();
         } catch(ObjectDisposedException) {          // between two passes
@@ -245,15 +266,13 @@
             foreach(DFile file in files.ToList()) { // Snapshot: SortFilesList() replaces the list
                 if(cancellationToken.IsCancellationRequested) break;
 
-                await AnalyzeFile(file, cache, false);
-                file.IsPlaceholder = false;
+                await Analyze(file, cache, cancellationToken);
                 if(!disposed) await InvokeAsync(() => FileUpdated.InvokeAsync(file));
 
-                if(++analyzedFilesCount % 10 == 0) await cache.SaveChangesAsync();
+                analyzedFilesCount++;
                 if(!disposed) await InvokeAsync(StateHasChanged);
             }
-
-            await cache.SaveChangesAsync(); // Whatever the last batch of 10 did not cover
+        } catch(OperationCanceledException) {      // another folder has been opened, or the page closed
         } catch(Exception ex) {
             Program.Logger.LogError($"Error analyzing files: {ex.Message}");
         } finally {
@@ -480,6 +499,74 @@
         return file == null ? null : files.FirstOrDefault(f => f.Filename == file.Filename) ?? file;
     }
 
+    // ---------------------------------------------------------------- tracks from somebody's computer
+
+    // Files.razor.js runs these: it asks for the deck, asks whether each track is already here, sends
+    // the ones that are not (see Classes/ImportedTracks.cs), and says when it is done.
+
+    private DotNetObjectReference<Files>? self;
+    private readonly Dictionary<int, Mixer.Reservation> reservations = [];
+    private int lastReservation;
+
+    // Tracks have been copied to the folder for those dropped on a deck.
+    [Parameter]
+    public EventCallback TracksImported { get; set; }
+
+    // 0 if the deck is not taking a track.
+    [JSInvokable]
+    public int ReserveDeck(int slot) {
+        if(slot < 0 || slot >= Program.Mixer.Decks.Count) return 0;
+        if(Program.Mixer.Reserve(Program.Mixer.Decks[slot]) is not Mixer.Reservation reservation) return 0;
+        reservations[++lastReservation] = reservation;
+        return lastReservation;
+    }
+
+    private string ImportLabel => Provider switch {
+        MediaProviderLocal => $"Copy to {(RelativePath == "" ? Provider.Name : Path.GetFileName(RelativePath))}",
+        null => "There is no folder here to copy files to",
+        _ => "Files cannot be copied to Dropbox"
+    };
+
+    // Somebody who picked a folder wants the track in that one, whatever others it is in.
+    [JSInvokable]
+    public Task<string?> FindTrack(string name, long size, string provider, string folder) => Task.Run(async () => {
+        if(provider != "") return ImportedTracks.Destination(provider, folder) is string chosen ? ImportedTracks.Find([], chosen, name, size) : null;
+
+        await using CacheDbContext cache = await CacheDbContextFactory.CreateDbContextAsync();
+        List<string> known = await cache.Files.Select(f => f.Filename).ToListAsync();
+        return ImportedTracks.Find(known, ImportedTracks.Folder, name, size);
+    });
+
+    // Returns what went wrong, for whoever dropped it, or null.
+    [JSInvokable]
+    public async Task<string?> LoadImported(int id, string path) {
+        if(!reservations.Remove(id, out Mixer.Reservation? reservation)) return "The deck is no longer free";
+
+        DFile? file = files.FirstOrDefault(f => f.Filename == path && !f.IsPlaceholder);
+        if(file == null) {
+            file = new() { Filename = path, IsPlaceholder = true };
+            await Task.Run(async () => {
+                await using CacheDbContext cache = await CacheDbContextFactory.CreateDbContextAsync();
+                await Analyze(file, cache, CancellationToken.None);
+            });
+        }
+        if(!file.IsValid) return "Diyokee cannot play this file";
+
+        if(await Program.Mixer.Load(reservation, file)) return null;
+        return reservation.Deck.State == DeckStates.Failed ? "The track could not be opened" : "Not loaded: the deck is in use";
+    }
+
+    [JSInvokable]
+    public async Task ImportFinished(int copied, string provider, string folder) {
+        if(copied == 0 || ImportedTracks.Destination(provider, folder) is not string destination) return;
+
+        if(provider == "") await TracksImported.InvokeAsync();
+
+        bool shown = searchText == "" && Provider is MediaProviderLocal
+                     && ImportedTracks.SameFolder(Path.Combine(Provider.RootPath, RelativePath), destination);
+        if(shown) await AnalyzeFiles(false);
+    }
+
     public async Task ChangeSelectedFile(DFile? file) {
         string newFilename = file?.Filename ?? "";
         if(selectedFile == newFilename) return;
@@ -514,7 +601,9 @@
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if(firstRender) {
             componentCanRender = true;
-            await JS.InvokeVoidAsync("import", "./Components/Files.razor.js");
+            self = DotNetObjectReference.Create(this);
+            IJSObjectReference module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Files.razor.js");
+            await module.InvokeVoidAsync("connect", self, MediaProviderBase.SupportedExtensions, ImportedTracks.Route, ImportedTracks.Header);
         }
 
         if(notifyTrackPropertiesOpened && trackProperties != null) {

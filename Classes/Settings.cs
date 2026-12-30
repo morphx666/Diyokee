@@ -150,6 +150,8 @@ namespace Diyokee {
         [JsonProperty("bassnet-reg-email")] public string BassNetRegEmail { get; set; } = "";
         [JsonProperty("bassnet-reg-key")] public string BassNetRegKey { get; set; } = "";
         [JsonProperty("media-providers")] public List<MediaProvider> MediaProviders { get; set; } = [];
+        // Where tracks dragged in from a computer are kept. Empty for ImportedTracks.DefaultFolder.
+        [JsonProperty("import-folder")] public string ImportFolder { get; set; } = "";
         [JsonProperty("encoder")] public EncoderOptions Encoder { get; set; } = new();
         [JsonProperty("ui")]
         public Dictionary<string, string> UIElements { get; set; } = new() {

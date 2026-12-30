@@ -40,7 +40,7 @@ public class MediaProviderDropbox : MediaProviderBase {
 
     public override List<string> Files(string relativePath) {
         return [.. ListAll(ApiPath(relativePath), false)
-                    .Where(e => e.IsFile && supportedExtensions.Contains(Path.GetExtension(e.Name).ToLower()))
+                    .Where(e => e.IsFile && SupportedExtensions.Contains(Path.GetExtension(e.Name).ToLower()))
                     .Select(e => e.Name)
                     .OrderBy(n => n)];
     }
@@ -49,7 +49,7 @@ public class MediaProviderDropbox : MediaProviderBase {
         string basePath = ApiPath(relativePath);
         return [.. ListAll(basePath, recursive)
                     .Where(e => e.IsFile
-                                && supportedExtensions.Contains(Path.GetExtension(e.Name).ToLower())
+                                && SupportedExtensions.Contains(Path.GetExtension(e.Name).ToLower())
                                 && e.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
                     .Select(e => RelativeTo(basePath, e.PathDisplay))
                     .OrderBy(n => n)];

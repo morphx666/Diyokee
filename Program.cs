@@ -96,6 +96,7 @@ internal class Program {
         app.Use(new ConsoleSessions().Guard);
         app.UseAntiforgery();
         app.MapStaticAssets();
+        app.MapPost(ImportedTracks.Route, ImportedTracks.Handle);
 
         app.MapRazorComponents<App>()
             .AddInteractiveServerRenderMode();

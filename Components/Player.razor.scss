@@ -5,6 +5,28 @@
     width: 100%;
     position: relative;
 
+    // What is happening to files dropped here from a computer - see Files.razor.js.
+    &[data-notice]::after {
+        content: attr(data-notice);
+        position: absolute;
+        pointer-events: none;
+        z-index: 9;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        max-width: 90%;
+        padding: 0.5rem 1rem;
+        text-align: center;
+        font-size: 1.2rem;
+        color: #fff;
+        background: linear-gradient(to right, var(--primary) var(--notice-progress, 0%), var(--panel-background-color-dark-dark) var(--notice-progress, 0%));
+        border: 1px solid var(--primary-light);
+    }
+
+    &[data-notice-error]::after {
+        border-color: var(--secondary-light);
+    }
+
     // While a track is being dragged - see Files.razor.js, which sets data-drag.
     &[data-drag]::before, &[data-drag="over"]::after {
         position: absolute;

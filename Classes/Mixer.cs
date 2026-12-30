@@ -131,22 +131,35 @@ public sealed partial class Mixer {
 
     // Off the caller's thread, which is a browser's or the controller's.
     public async Task Load(Deck deck, DFile file) {
-        if(deck.IsLocked) return;
+        if(Reserve(deck) is Reservation reservation) await Load(reservation, file);
+    }
 
+    // A track that is on its way here. It takes its turn now and is loaded when it arrives, unless
+    // another has been asked for by then.
+    public sealed record Reservation(Deck Deck, int Ticket, bool WasPlaying);
+
+    public Reservation? Reserve(Deck deck) =>
+        deck.IsLocked ? null : new(deck, Interlocked.Increment(ref LoaderOf(deck).Latest), deck.IsPlaying);
+
+    // False if the deck did not take it: it was wanted for something else meanwhile, or has started
+    // playing, which nobody who dropped a track on a deck at rest meant to interrupt.
+    public async Task<bool> Load(Reservation reservation, DFile file) {
+        (Deck deck, int ticket, bool wasPlaying) = reservation;
         Loader loader = LoaderOf(deck);
-        int ticket = Interlocked.Increment(ref loader.Latest);
 
         await loader.Gate.WaitAsync();
         try {
-            if(ticket != Volatile.Read(ref loader.Latest) || deck.IsLocked) return;
+            if(ticket != Volatile.Read(ref loader.Latest) || deck.IsLocked || deck.IsPlaying && !wasPlaying) return false;
 
             // Loading the track that is already there leaves it where it is.
             bool there = deck.File?.Filename == file.Filename && deck.State != DeckStates.Failed;
             await Task.Run(() => {
                 if(there) deck.Reload(file); else deck.Load(file);
             });
+            return deck.State != DeckStates.Failed;
         } catch(Exception ex) {
             Program.Logger.LogError(ex, "Could not load a track");
+            return false;
         } finally {
             loader.Gate.Release();
         }

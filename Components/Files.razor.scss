@@ -9,6 +9,60 @@
     overflow: hidden;
     background-color: var(--panel-background-color-light);
 
+    // What is happening to files dropped here from a computer - see Files.razor.js.
+    // Where they would go while they are still in the air, and then how they are getting on.
+    &[data-drag="over"]::after {
+        content: attr(data-drop-label);
+    }
+
+    &[data-notice]::after {
+        content: attr(data-notice);
+    }
+
+    &[data-notice]::after, &[data-drag="over"]::after {
+        position: absolute;
+        pointer-events: none;
+        z-index: 9;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        max-width: 90%;
+        padding: 0.5rem 1rem;
+        text-align: center;
+        font-size: 1.2rem;
+        color: #fff;
+        background: linear-gradient(to right, var(--primary) var(--notice-progress, 0%), var(--panel-background-color-dark-dark) var(--notice-progress, 0%));
+        border: 1px solid var(--primary-light);
+    }
+
+    &[data-notice-error]::after {
+        border-color: var(--secondary-light);
+    }
+
+    // While files are being dragged in from the computer.
+    &[data-drag]::before {
+        content: "";
+        position: absolute;
+        pointer-events: none;
+        z-index: 8;
+        inset: 0;
+        border: 2px dashed var(--panel-background-color-light-light);
+    }
+
+    &[data-drag="over"]::before {
+        border: 2px solid var(--primary-light);
+        background-color: color-mix(in srgb, var(--primary) 25%, transparent);
+    }
+
+    &[data-drop="denied"][data-drag]::before {
+        border-color: var(--secondary);
+        background-color: color-mix(in srgb, var(--black) 40%, transparent);
+    }
+
+    &[data-drop="denied"][data-drag="over"]::after {
+        border-color: var(--secondary-light);
+    }
+
     .spinner {
         position: absolute;
         left: 50%;

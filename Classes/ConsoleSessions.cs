@@ -162,11 +162,12 @@ public sealed class ConsoleSessions {
 
     // ---------------------------------------------------------------- the door
 
-    // Middleware, in front of the page and of Blazor's own connection, so a computer that is not
-    // welcome gets no console and one that reconnects is asked again.
+    // Middleware, in front of the page, of Blazor's own connection and of the tracks a page sends, so
+    // a computer that is not welcome gets no console and one that reconnects is asked again.
     public async Task Guard(HttpContext context, RequestDelegate next) {
         bool blazor = context.Request.Path.StartsWithSegments("/_blazor");
-        if(!blazor && context.Request.Path != "/") {
+        bool import = context.Request.Path.StartsWithSegments(ImportedTracks.Route);
+        if(!blazor && !import && context.Request.Path != "/") {
             await next(context);
             return;
         }
@@ -188,14 +189,14 @@ public sealed class ConsoleSessions {
             return;
         }
 
-        if(verdict == Verdicts.NeedsIPv4 && !blazor && IPv4Beside(connection.LocalIpAddress) is string host) {
+        if(verdict == Verdicts.NeedsIPv4 && !blazor && !import && IPv4Beside(connection.LocalIpAddress) is string host) {
             context.Response.Redirect($"http://{host}:{connection.LocalPort}/");
             return;
         }
 
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         context.Response.Headers.CacheControl = "no-store";
-        if(blazor) return;
+        if(blazor || import) return;
 
         context.Response.ContentType = "text/html; charset=utf-8";
         await context.Response.WriteAsync(verdict switch {

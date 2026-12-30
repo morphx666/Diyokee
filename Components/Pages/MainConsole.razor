@@ -139,6 +139,7 @@
                 RelativePath="@selectedFolder"
                 SelectedFileChanged="SelectedFileChanged"
                 FileUpdated="UpdateLoadedFile"
+                TracksImported="HandleTracksImported"
                 @ref="filesComponent" />
         </div>
 
@@ -190,6 +191,18 @@
     private async Task LoadFile(Deck deck, DFile? file) {
         if(file == null) return;
         using(Busy.Begin()) await Mixer.Load(deck, file);
+    }
+
+    // Tracks dropped on a deck have been copied here. The folder they go to gets a tab the first time,
+    // like any other the user adds.
+    private void HandleTracksImported() {
+        string folder = ImportedTracks.Folder;
+        if(mediaProviders.Any(p => p is MediaProviderLocal && ImportedTracks.SameFolder(p.RootPath, folder))) return;
+
+        Diyokee.Settings.MediaProvider added = new() { Name = ImportedTracks.FolderName, RootDirectory = folder };
+        Program.Settings.MediaProviders.Add(added);
+        mediaProviders.Add(new MediaProviderLocal(added.Id, added.Name, folder));
+        shouldRender = true;
     }
 
     private void SelectedFolderChanged(string folder) {

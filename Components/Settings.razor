@@ -159,7 +159,20 @@
                     </div>
                 </div>
 
+                <div class="group">
+                    <div class="group-title">Imported Tracks</div>
+                    <div class="import-folder">
+                        <span class="caption">Audio files dragged from a computer onto a deck are copied here</span>
+                        @* Empty means the default, shown as the placeholder, as in the provider rows above. *@
+                        <div class="location">
+                            <input @bind="settings.ImportFolder" placeholder="@ImportedTracks.DefaultFolder" />
+                            <button title="Choose a folder" @onclick="OpenImportFolder"><i class="fa-solid fa-folder-open"></i></button>
+                        </div>
+                    </div>
+                </div>
+
                 <FolderBrowser OnFolderSelected="AddLocalProvider" @ref="addFolderBrowser" />
+                <FolderBrowser OnFolderSelected="SetImportFolder" @ref="importFolderBrowser" />
             </div>
 
             @* ---------------------------------------------------------------- Playback *@
@@ -1162,6 +1175,20 @@
     }
 
     private FolderBrowser addFolderBrowser = null!;
+    private FolderBrowser importFolderBrowser = null!;
+
+    private void SetImportFolder(string folder)
+    {
+        if (!string.IsNullOrWhiteSpace(folder)) settings.ImportFolder = folder;
+    }
+
+    // The folder is only made when the first track arrives, so the browser may have to start above it.
+    private async Task OpenImportFolder()
+    {
+        string folder = settings.ImportFolder == "" ? ImportedTracks.DefaultFolder : settings.ImportFolder;
+        while (!Directory.Exists(folder) && Path.GetDirectoryName(folder) is string parent) folder = parent;
+        await importFolderBrowser.Open(folder);
+    }
 
     // A local provider starts from its folder: pick the folder and the provider exists, named after
     // it. Cancelling the browser adds nothing, so there is no half-made "New Local Provider" row to

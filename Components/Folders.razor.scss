@@ -46,6 +46,13 @@
     &.selected {
         background-color: var(--pale-blue);
     }
+
+    // Files from the computer are being dragged over it.
+    &[data-drag="over"] {
+        outline: 2px solid var(--primary-light);
+        outline-offset: -2px;
+        background-color: color-mix(in srgb, var(--primary) 40%, transparent);
+    }
 }
 
 .error {

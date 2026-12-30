@@ -598,8 +598,14 @@ internal static class DeckTest {
         var refused = Ask("192.168.250.9", "/");
         Check("another gets a plain page saying why", !refused.Reached && refused.Status == 403 && refused.Body.Contains("already in use") && refused.Body.Contains("Try again"));
         Check("and no way round it", !Ask("192.168.250.9", "/_blazor/negotiate").Reached && !Ask("203.0.113.9", "/").Reached);
+        Check("nor may it send tracks", !Ask("192.168.250.9", ImportedTracks.Route).Reached && !Ask("203.0.113.9", ImportedTracks.Route).Reached
+              && Ask("192.168.250.8", ImportedTracks.Route).Reached);
 
         RealConnections(server);
+
+        // ------------------------------------------------------------------ 14
+        Console.WriteLine("[14] Tracks dragged in from a computer");
+        Imports();
     }
 
     // The same through a real server and a real connection, wired as Program.cs has it: the door stands in
@@ -656,6 +662,65 @@ internal static class DeckTest {
         } finally {
             endPoll.TrySetResult();
             app.StopAsync(new CancellationTokenSource(2000).Token).Wait();
+        }
+    }
+
+    // Tracks dragged in from a computer: what they are called here, and that a copy is whole or absent.
+    static void Imports() {
+        Check("keeps an ordinary name", ImportedTracks.CleanName("Dero - Café (Mix) #2.mp3") == "Dero - Café (Mix) #2.mp3");
+        Check("the ending is in lower case, as the browser lists them", ImportedTracks.CleanName("A.MP3") == "A.mp3");
+        Check("nothing leads out of the folder", ImportedTracks.CleanName("..\\..\\x/../evil.mp3") == "evil.mp3" && ImportedTracks.CleanName("../.mp3") == "Track.mp3");
+        Check("nor to a stream or a device", ImportedTracks.CleanName("a.mp3:b.mp3") == "a.mp3_b.mp3" && ImportedTracks.CleanName("con.mp3") == "_con.mp3" && ImportedTracks.CleanName("LPT1.x.wav") == "_LPT1.x.wav");
+        Check("other kinds are refused", new[] { "a.exe", "a.mp3.exe", "mp3", "", "a", "a.png" }.All(n => ImportedTracks.CleanName(n) == null));
+        string longName = ImportedTracks.CleanName(new string('\u00e9', 400) + ".flac")!;
+        Check("a very long name is cut and keeps its ending", System.Text.Encoding.UTF8.GetByteCount(longName) <= 210 && longName.EndsWith("\u00e9.flac"));
+
+        string folder = Path.Combine(AppContext.BaseDirectory, "imports-" + Guid.NewGuid().ToString("N"));
+        string Send(string name, byte[] data, long? length = null, Stream? body = null) =>
+            ImportedTracks.Receive(folder, name, body ?? new MemoryStream(data), length ?? data.Length, CancellationToken.None).GetAwaiter().GetResult();
+        try {
+            byte[] one = [1, 2, 3], two = [4, 5, 6, 7];
+            string first = Send("t.mp3", one);
+            Check("a copy arrives whole", File.ReadAllBytes(first).SequenceEqual(one) && Path.GetFileName(first) == "t.mp3");
+            string second = Send("t.mp3", two);
+            Check("another track by the same name is numbered", Path.GetFileName(second) == "t (2).mp3" && File.ReadAllBytes(first).SequenceEqual(one));
+            Check("the same one again is not kept twice", Send("t.mp3", one) == first && Directory.GetFiles(folder).Length == 2);
+
+            bool failed = false;
+            try { Send("short.mp3", one, 10); } catch(IOException) { failed = true; }
+            Check("half a copy leaves nothing behind", failed && Directory.GetFiles(folder).Length == 2);
+
+            string[] known = ["dropbox://1/t.mp3", Path.Combine(folder, "gone.mp3"), second];
+            Check("finds a track in the folder by name and size", ImportedTracks.Find([], folder, "T.MP3", 3) is string f1 && ImportedTracks.SameFolder(f1, first));
+            Check("and one the library knows from elsewhere", ImportedTracks.Find(known, "/nowhere", "t (2).mp3", 4) == second);
+            Check("not one of another size, or no longer there", ImportedTracks.Find(known, folder, "t.mp3", 99) == null && ImportedTracks.Find(known, folder, "gone.mp3", 3) == null);
+
+            string root = Path.Combine(folder, "root"), house = Path.Combine(root, "House");
+            Directory.CreateDirectory(house);
+            App.Settings.MediaProviders.Add(new() { Id = "here", RootDirectory = root });
+            App.Settings.MediaProviders.Add(new() { Id = "cloud", Type = "dropbox" });
+            Check("a folder of a provider can be chosen", ImportedTracks.Destination("here", "House") == house && ImportedTracks.SameFolder(ImportedTracks.Destination("here", "")!, root));
+            Check("but none outside it, on Dropbox, or missing", new[] { "..", "../x", "House/../..", folder, Path.GetPathRoot(folder)! }.All(d => ImportedTracks.Destination("here", d) == null)
+                  && ImportedTracks.Destination("cloud", "") == null && ImportedTracks.Destination("here", "Gone") == null && ImportedTracks.Destination("nobody", "") == null);
+            App.Settings.MediaProviders.RemoveAll(p => p.Id is "here" or "cloud");
+
+            int Post(string name, bool header, byte[] data) {
+                DefaultHttpContext http = new();
+                http.Request.Method = "POST";
+                http.Request.QueryString = QueryString.Create("name", name);
+                if(header) http.Request.Headers[ImportedTracks.Header] = "1";
+                http.Request.Body = new MemoryStream(data);
+                http.Request.ContentLength = data.Length;
+                http.Response.Body = new MemoryStream();
+                ImportedTracks.Handle(http).Wait();
+                return http.Response.StatusCode;
+            }
+            App.Settings.ImportFolder = folder;
+            Check("the request does the same", Post("posted.mp3", true, two) == 200 && File.ReadAllBytes(Path.Combine(folder, "posted.mp3")).SequenceEqual(two));
+            Check("and is refused from another site, for another kind, and empty", Post("x.mp3", false, one) == 403 && Post("x.exe", true, one) == 415 && Post("x.mp3", true, []) == 411 && !File.Exists(Path.Combine(folder, "x.mp3")));
+        } finally {
+            App.Settings.ImportFolder = "";
+            Directory.Delete(folder, true);
         }
     }
 
