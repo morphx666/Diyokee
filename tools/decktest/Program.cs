@@ -175,6 +175,20 @@ internal static class DeckTest {
             Near("reads the track's BPM", deck.AdjustedBPM, Bpm, 0.001);
         }
 
+        // A filter that starts afresh with every block steps at each block's edge, worst in the bass.
+        Console.WriteLine("[2b] The color filter");
+        using(Deck deck = Loaded(track)) {
+            deck.Play(false);
+            Thread.Sleep(300);
+            double plain = LargestStep();
+            foreach(double color in new[] { 0.504, 0.6, 0.45 }) {
+                deck.SetFilterColor(color);
+                Thread.Sleep(200);
+                double step = LargestStep();
+                Check($"makes no steps in the sound at {color}", plain > 0 && step < plain * 3, $"{step:0.0000}, {plain:0.0000} without it");
+            }
+        }
+
         // ------------------------------------------------------------------ 3
         Console.WriteLine("[3] Playing, pausing, stopping");
         using(Deck deck = Loaded(track)) {
@@ -1051,6 +1065,15 @@ internal static class DeckTest {
             foreach(BASS_MIDI_EVENT e in Convert(status, data1, data2)) tools.DispatchEvent(e, 0);
         }
 
+        Use("DDJ-SB3");
+        Send(0xB6, 23, 127);
+        double right = a.FilterColor;
+        Send(0xB6, 23, 0);
+        double leftmost = a.FilterColor;
+        Send(0xB6, 23, 64);
+        Check("DDJ-SB3: the filter knob goes from end to end", leftmost == 0 && right == 1, $"{leftmost} to {right}");
+        Check("DDJ-SB3: and is off at its centre", a.FilterColor == 0.5, $"{a.FilterColor}");
+
         Use("Traktor Kontrol S2 MK3");
         Send(0xB7, 1, 0);
         double left = mixer.Crossfader;
@@ -1141,6 +1164,27 @@ internal static class DeckTest {
     }
 
     // A click on every beat over a quiet tone, with the analysis the file browser would have done.
+    // The biggest jump between neighbouring samples in the next second of the output's left channel.
+    static double LargestStep() {
+        const int Channels = 8;
+        float last = float.NaN;
+        double largest = 0;
+        DSPPROC listen = (_, _, buffer, length, _) => {
+            short[] data = new short[length / sizeof(short)];      // the mixers are 16-bit
+            System.Runtime.InteropServices.Marshal.Copy(buffer, data, 0, data.Length);
+            for(int i = 0; i < data.Length; i += Channels) {
+                if(!float.IsNaN(last)) largest = Math.Max(largest, Math.Abs(data[i] / 32768f - last));
+                last = data[i] / 32768f;
+            }
+        };
+        int mixer = App.BassMixHandles[0].Handle;
+        int dsp = Bass.BASS_ChannelSetDSP(mixer, listen, IntPtr.Zero, 0);
+        Thread.Sleep(1000);
+        Bass.BASS_ChannelRemoveDSP(mixer, dsp);
+        GC.KeepAlive(listen);
+        return largest;
+    }
+
     static DFile MakeTrack(string name, int seconds) {
         string path = Path.Combine(AppContext.BaseDirectory, $"{part}-{name}.wav");
         int frames = Rate * seconds;

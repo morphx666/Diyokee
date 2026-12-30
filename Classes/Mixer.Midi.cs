@@ -24,8 +24,12 @@ public sealed partial class Mixer {
     }
 
     // Where a fader or knob is, 0 to 1, the right way round for controllers that count backwards.
+    //
+    // A knob at its centre sends 64, which is not half of 127: dividing by that put it at 0.504, where
+    // the filter is on and the EQ is not flat. So each half of the travel has a scale of its own.
     private static double MidiPosition(MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent) {
-        double position = MidiValue(midiEvent) / 127.0;
+        int value = MidiValue(midiEvent);
+        double position = value <= 64 ? value / 128.0 : 0.5 + (value - 64) / 126.0;
         return mapping.Invert ? 1.0 - position : position;
     }
 

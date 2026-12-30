@@ -1994,19 +1994,25 @@ public sealed class Deck : IDisposable {
         const float lowPassMaxFreq = 0.95f;
         const float hiPassMinFreq = 0.03f;
 
+        // The filter's memory, which has to last from one block to the next: starting each from zero
+        // puts a step at every block's edge, heard as distortion in the bass.
+        float n1_l = 0, n2_l = 0, n3_l = 0, n4_l = 0;
+        float n1_r = 0, n2_r = 0, n3_r = 0, n4_r = 0;
+
         dspResonantFilter = new((int handle, int channel, IntPtr buffer, int length, IntPtr user) => {
             float res = (float)FilterColor;
-            if(res == 0.5f) return;
+            if(res == 0.5f) {
+                n1_l = n2_l = n3_l = n4_l = 0;
+                n1_r = n2_r = n3_r = n4_r = 0;
+                return;
+            }
             if(res >= lowPassMaxFreq) res = lowPassMaxFreq;
             if(res <= hiPassMinFreq) res = hiPassMinFreq;
 
-            int len = length / (2 * step);
+            int len = length / sizeof(float);
             float[] input = new float[len];
             float[] result = new float[len];
             Marshal.Copy(buffer, input, 0, len);
-
-            float n1_l = 0, n2_l = 0, n3_l = 0, n4_l = 0;
-            float n1_r = 0, n2_r = 0, n3_r = 0, n4_r = 0;
 
             float cut_lp = res < 0.5f ? Math.Max(hiPassMinFreq, lowPassMaxFreq - 2.0f * (0.5f - res)) : lowPassMaxFreq; // cutoff frequency of the lowpass [0..1)
             float cut_hp = res > 0.5 ? Math.Min(2.0f * (res - 0.5f), lowPassMaxFreq) : hiPassMinFreq; // cutoff frequency of the hipass [0..1)
