@@ -24,6 +24,8 @@ internal class Program {
     // The decks. Made once BASS is up, and there for as long as the application runs.
     public static Mixer Mixer = null!;
 
+    public static TrackLibrary Library = null!;
+
     private static async Task Main(string[] args) {
         string workingDirectory = AppDomain.CurrentDomain.RelativeSearchPath ?? AppDomain.CurrentDomain.BaseDirectory;
 #if !DEBUG
@@ -74,6 +76,9 @@ internal class Program {
         ReconcileAudioDevices();
 
         Mixer = new Mixer();
+        Library = new TrackLibrary(app.Services.GetRequiredService<IDbContextFactory<CacheDbContext>>());
+        Library.Edited += file => _ = Mixer.Refresh(file);
+        Library.CuesEdited += Mixer.RefreshCues;
         MidiTools.OnMidiEvent += Mixer.HandleMidiEvent;
         MidiTools.Start();
 

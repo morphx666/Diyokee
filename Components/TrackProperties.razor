@@ -278,9 +278,6 @@
     private int lastMsValue;
 
     [Parameter]
-    public Files FilesComponent { get; set; } = null!;
-
-    [Parameter]
     public EventCallback OnClose { get; set; } = default!;
 
     [Parameter]
@@ -414,7 +411,7 @@
 
     private async Task Save() {
         File.ApplyEditsFrom(edit);
-        await FilesComponent.UpdateFile(File);
+        await Program.Library.SaveEdits(File);
 
         // Rebuild the working copy from what was actually persisted. The clone is only refreshed
         // when the dialog is opened on a DIFFERENT file, so without this, reopening it on the same
@@ -485,12 +482,12 @@
     }
 
     private async void ReCalcBpm() {
-        BPM = FilesComponent.CalcBpm(edit);
+        BPM = TrackLibrary.CalcBpm(edit);
         await InvokeAsync(StateHasChanged);
     }
 
     private async void ReCalcDownbeat() {
-        edit.DownbeatAt = FilesComponent.CalcDownbeat(edit);
+        edit.DownbeatAt = TrackLibrary.CalcDownbeat(edit);
         await InvokeAsync(StateHasChanged);
     }
 

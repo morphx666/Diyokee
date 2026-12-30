@@ -52,6 +52,7 @@
                 RelativePath="@folder.RelativePath"
                 Parent="@this"
                 ParentMediaFolder="@folder"
+                Selected="@Selected"
                 SelectedFolderChanged="(folder) => SelectedFolderChanged.InvokeAsync(folder)"
                 @ref="subFolderUI" />
         }
@@ -59,7 +60,17 @@
 }
 
 @code {
-    private static string selectedFolder = "";
+    // One for the whole tree, so that opening a folder in one page does not move the highlight in another.
+    public sealed class Selection { public string Folder = ""; }
+
+    [Parameter]
+    public Selection Selected { get; set; } = null!;
+
+    private string selectedFolder {
+        get => Selected.Folder;
+        set => Selected.Folder = value;
+    }
+
     private List<MediaFolder> folders = [];
     private string previousRelativePath = "-";
     private int deep = 0;

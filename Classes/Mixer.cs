@@ -183,6 +183,10 @@ public sealed partial class Mixer {
         }
     }
 
+    public void RefreshCues(DFile file) {
+        foreach(Deck deck in Decks) deck.TakeCues(file);
+    }
+
     // The decks the stream's listeners can hear, in deck order.
     public List<NowPlaying.Deck> OnAir() {
         List<NowPlaying.Deck> onAir = [];
@@ -210,9 +214,6 @@ public sealed partial class Mixer {
 
 // What the mixer asks of the open page. All of it is called from the controller's thread.
 public interface IConsolePage {
-    // False while the settings are open, where a control being tried out must not play anything.
-    bool TakesMidi { get; }
-
     // Whether what is done on a deck snaps to the beat, which holding shift prevents.
     bool Snap { get; }
 

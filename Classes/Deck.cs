@@ -179,6 +179,10 @@ public sealed class Deck : IDisposable {
     public event Action? GridChanged;
 
     // One view failing - a page that is closing, say - must not stop the deck or the other views.
+    internal static void Raise<T>(Action<T>? handlers, T what) {
+        foreach(Action<T> handler in Delegate.EnumerateInvocationList(handlers)) Raise(() => handler(what));
+    }
+
     internal static void Raise(Action? handlers) {
         foreach(Action handler in Delegate.EnumerateInvocationList(handlers)) {
             try {
@@ -980,6 +984,13 @@ public sealed class Deck : IDisposable {
     public void Reload(DFile file) {
         File = file;
         SetParameters();
+        Raise(Changed);
+    }
+
+    // Its cue points have been edited, here or in another copy of the track.
+    public void TakeCues(DFile file) {
+        if(File?.Filename != file.Filename) return;
+        File.CuePoints = file.CuePoints;
         Raise(Changed);
     }
 

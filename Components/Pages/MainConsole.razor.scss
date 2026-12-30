@@ -13,6 +13,18 @@
         }
     }
 
+    .notice {
+        position: fixed;
+        z-index: 100;
+        left: 50%;
+        top: 1rem;
+        transform: translateX(-50%);
+        padding: 0.5rem 1.2rem;
+        color: var(--text-white);
+        background-color: var(--panel-background-color-dark-dark);
+        border: 1px solid var(--primary-light);
+    }
+
     .fx-row {
         display: flex;
         flex-direction: row;

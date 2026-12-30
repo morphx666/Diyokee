@@ -3,6 +3,7 @@
 @using System.Threading.Tasks
 @using Un4seen.Bass
 @using Un4seen.Bass.AddOn.Midi
+@inject ConsoleConnection Connection
 @implements IDisposable
 
 <div class="field">
@@ -225,6 +226,7 @@
         if(MidiProfiles.Count > 0) {
             selectedProfile = MidiProfiles.FirstOrDefault(p => p.Name == Settings.MidiProfileName) ?? MidiProfiles[0];
             Program.MidiTools.OnMidiEvent += MidiEventsHandler;
+            Connection.Lost += HandleConnectionLost;
             InvokeAsync(StateHasChanged);
         }
 
@@ -257,8 +259,15 @@
         }
     }
 
+    // The controller goes on working the decks while the settings are open, but not while it is being
+    // asked which control is which.
+    private IDisposable? midiPause;
+
+    private void HandleConnectionLost() => InvokeAsync(StopListening);
+
     private void ListenForMidiEvent(string propertyName, object section, string sectionName) {
         isListening = true;
+        midiPause ??= Program.Mixer.PauseMidi();
         listeningProperty = propertyName;
         listeningSection = section;
         detectedProperty = $"{sectionName}{propertyName}";
@@ -396,6 +405,8 @@
     private void StopListening() {
         isListening = false;
         listeningProperty = string.Empty;
+        midiPause?.Dispose();
+        midiPause = null;
 
         burstCts?.Cancel();
         burstCts = null;
@@ -409,6 +420,9 @@
     // kept allocating a mapping and requesting a re-render of a component that was no longer shown.
     public void Dispose() {
         Program.MidiTools.OnMidiEvent -= MidiEventsHandler;
+        Connection.Lost -= HandleConnectionLost;
+        midiPause?.Dispose();
+        midiPause = null;
 
         // Otherwise a window armed as the dialog closed would fire into a disposed component.
         burstCts?.Cancel();

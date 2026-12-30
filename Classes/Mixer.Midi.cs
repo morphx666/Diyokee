@@ -92,6 +92,23 @@ public sealed partial class Mixer {
         }
     }
 
+    // While a control is being learned, on anybody's page, what is touched must not play anything. Until
+    // disposed, and a moment longer: the button that was learned has still to come up, and the one
+    // learned as a cue would stop the deck.
+    private int learning;
+    public IDisposable PauseMidi() {
+        Interlocked.Increment(ref learning);
+        return new MidiPause(this);
+    }
+
+    private sealed class MidiPause(Mixer mixer) : IDisposable {
+        private int over;
+        public void Dispose() {
+            if(Interlocked.Exchange(ref over, 1) == 1) return;
+            _ = Task.Delay(500).ContinueWith(_ => Interlocked.Decrement(ref mixer.learning));
+        }
+    }
+
     // Called by the MIDI driver, which an exception must not reach: it would end the application.
     public void HandleMidiEvent(string propertyName, string section, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, double timestamp) {
         try {
@@ -102,8 +119,8 @@ public sealed partial class Mixer {
     }
 
     private void Act(string propertyName, string section, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent) {
+        if(Volatile.Read(ref learning) > 0) return;
         IConsolePage? console = page;
-        if(console is { TakesMidi: false }) return;
 
         bool snap = console?.Snap ?? true;
 

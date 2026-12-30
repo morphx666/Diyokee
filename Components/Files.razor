@@ -1,11 +1,5 @@
-@using System.Text
-@using Diyokee.Data
 @using Diyokee.MediaProviders
-@using Microsoft.EntityFrameworkCore
-@using TagLib
-@using Un4seen.Bass
-@using Un4seen.Bass.AddOn.Fx
-@inject IDbContextFactory<CacheDbContext> CacheDbContextFactory;
+@inject ConsoleConnection Connection
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -72,13 +66,8 @@
 
 @if(showTrackProperties) {
     <TrackProperties
-        FilesComponent="this"
         File="files.FirstOrDefault(f => f.Filename == selectedFile)"
-        OnClose="() => {
-            showTrackProperties = false;
-            trackProperties = null;
-            TrackSettingsDialogClosed.InvokeAsync();
-        }"
+        OnClose="CloseTrackProperties"
         @ref="trackProperties" />
 }
 
@@ -108,8 +97,6 @@
 
     private int sortIndex = 0;
     private bool sortAscending = true;
-
-    public const double TimeSlice = DFile.TimeSlice;
 
     [Parameter]
     public IMediaProvider? Provider { get; set; } = null;
@@ -218,36 +205,15 @@
         }
     }
 
-    // One track at a time in the whole application, not just in this list: a page that is reloaded
-    // starts over while the pass of the one before it is still finishing its last track, and two
-    // that both miss a track in the cache would both insert it. Not held for the whole pass, or a
-    // track dropped on a deck would wait for a folder of hundreds.
-    private static readonly SemaphoreSlim analysis = new(1, 1);
-
-    // A new track is in the cache by the time the lock is let go, for the next one to find.
-    private async Task Analyze(DFile file, CacheDbContext cache, CancellationToken cancellationToken) {
-        await analysis.WaitAsync(cancellationToken);
-        try {
-            await AnalyzeFile(file, cache, false);
-            await cache.SaveChangesAsync(CancellationToken.None);
-        } catch(Exception ex) {
-            // One bad file is no reason to give up on the rest of the folder.
-            Program.Logger.LogError($"Error analyzing {file.Filename}: {ex.Message}");
-            file.IsValid = false;
-        } finally {
-            cache.ChangeTracker.Clear();        // or every save would go over all the tracks before it
-            analysis.Release();
-        }
-        if(!file.IsValid && file.Title == "") file.Title = Path.GetFileName(file.Filename);     // not a blank row
-        file.IsPlaceholder = false;
-    }
-
     private volatile bool disposed;
 
     // The pass stops after the file it is on.
     public void Dispose() {
         disposed = true;
         self?.Dispose();
+        Program.Library.Edited -= HandleEdited;
+        Program.Library.CuesEdited -= HandleCuesEdited;
+        propertiesHold?.Dispose();
         try {
             cancellationTokenSource?.Cancel();
         } catch(ObjectDisposedException) {          // between two passes
@@ -255,18 +221,11 @@
     }
 
     private async Task AnalyzeListedFiles(CancellationToken cancellationToken) {
-        // One file at a time, on one context. This used to hand an async lambda to
-        // List.ForEach, which binds to Action<T> - so every file was analyzed at once, with
-        // nothing awaiting any of them, against a DbContext that is not thread safe. The
-        // teardown then ran and disposed that context while they were all still in flight,
-        // and a second pass over the same folder would miss the cache and insert again.
-        await using CacheDbContext cache = await CacheDbContextFactory.CreateDbContextAsync();
-
         try {
             foreach(DFile file in files.ToList()) { // Snapshot: SortFilesList() replaces the list
                 if(cancellationToken.IsCancellationRequested) break;
 
-                await Analyze(file, cache, cancellationToken);
+                await Program.Library.Analyze(file, cancellationToken);
                 if(!disposed) await InvokeAsync(() => FileUpdated.InvokeAsync(file));
 
                 analyzedFilesCount++;
@@ -317,176 +276,6 @@
         }
     }
 
-    private async Task AnalyzeFile(DFile file, CacheDbContext cache, bool reanalyze) {
-        // This is ONLY for debugging the Krumhansl-Schmuckler algorithm implementation
-        //reanalyze = file.Filename.Contains("Dero - ") || file.Filename.Contains("Dario Nunez -");
-
-        var cachedFile = reanalyze ? null : await cache.Files
-            .Include(f => f.CuePoints)
-            .Include(f => f.BeatGridMarkers)
-            .FirstOrDefaultAsync(f => f.Filename == file.Filename);
-        if(cachedFile == null) {
-            float bpm = 0;
-
-            file.Artist = "";
-            string fileExtension = Path.GetExtension(file.Filename).ToLower();
-            if(fileExtension != ".ac3") {
-                using TagLib.File? tlFile = BassStreamFactory.IsRemote(file.Filename)
-                                                ? DropboxConnection.CreateTagLibFile(file.Filename)
-                                                : TagLib.File.Create(file.Filename);
-                if(tlFile != null) {
-                    file.Artist = tlFile.Tag.FirstPerformer ?? "";
-                    file.Title = tlFile.Tag.Title ?? "";
-                    file.Genre = tlFile.Tag.FirstGenre ?? "";
-                    file.Album = tlFile.Tag.Album ?? "";
-                    file.Year = (int)tlFile.Tag.Year;
-                    if(!reanalyze) bpm = tlFile.Tag.BeatsPerMinute;
-                    file.Key = tlFile.Tag.InitialKey ?? "";
-                    file.ReplayGain = double.IsNaN(tlFile.Tag.ReplayGainTrackGain) ? 0 : tlFile.Tag.ReplayGainTrackGain;
-                    file.HasReplayGain = !double.IsNaN(tlFile.Tag.ReplayGainTrackGain);
-                }
-            }
-
-            if((file.Artist == "" || file.Title == "") && file.Filename.Contains(" - ")) {
-                string name = file.Filename;
-                if(name.Contains(Path.DirectorySeparatorChar)) name = name.Split(Path.DirectorySeparatorChar).Last();
-                string[] tokens = name.Split(" - ");
-                if(file.Artist == "") file.Artist = tokens[0];
-                if(file.Title == "") file.Title = tokens[1].Replace(fileExtension, "");
-            }
-            // This is for files where only the title is present and it has been set to the file name
-            if(file.Title.StartsWith(file.Artist)) file.Title = file.Title.Replace($"{file.Artist} - ", "").Trim();
-
-            int handle = BassStreamFactory.CreateStreamFile(file.Filename, 0, 0, BASSFlag.BASS_STREAM_DECODE | BASSFlag.BASS_SAMPLE_MONO | BASSFlag.BASS_STREAM_PRESCAN);
-            BASSError bassErrorCode = Bass.BASS_ErrorGetCode();
-            if(handle == 0 || bassErrorCode != BASSError.BASS_OK) {
-                file.IsValid = false;
-                Console.WriteLine($"Error processing file: {file.Filename}: {bassErrorCode}");
-            } else {
-                file.Duration = Bass.BASS_ChannelBytes2Seconds(handle, Bass.BASS_ChannelGetLength(handle, BASSMode.BASS_POS_BYTE));
-                if(bpm <= 0) bpm = CalcBpm(file, handle);
-                if(bpm > 0) file.BPM = bpm;
-
-                if(file.Key == "") file.Key = Krumhansl_Schmuckler.DetectKey(handle, Program.Settings.KeyNotation);
-
-                file.DownbeatAt = CalcDownbeat(file, handle);
-                BassFx.BASS_FX_BPM_Free(handle);
-
-                file.Waveform = GenerateWaveform(handle).Zip();
-
-                Bass.BASS_StreamFree(handle);
-
-                cache.Files.Add(file);
-            }
-        } else {
-            // Without this the list entry keeps Id 0 even though it maps to a real row, which is
-            // what let UpdateFile insert a second row for it.
-            file.Id = cachedFile.Id;
-            file.Artist = cachedFile.Artist;
-            file.Title = cachedFile.Title;
-            file.Genre = cachedFile.Genre;
-            file.Album = cachedFile.Album;
-            file.Year = cachedFile.Year;
-            file.Duration = cachedFile.Duration;
-            file.Waveform = cachedFile.Waveform;
-            file.BPM = cachedFile.BPM;
-            file.DownbeatAt = cachedFile.DownbeatAt;
-            file.Key = cachedFile.Key;
-            file.ReplayGain = cachedFile.ReplayGain;
-            file.HasReplayGain = cachedFile.HasReplayGain;
-            file.CuePoints = cachedFile.CuePoints;
-            file.BeatGridMarkers = cachedFile.BeatGridMarkers;   // or a re-browsed folder serves ungridded tracks
-        }
-    }
-
-    public float CalcBpm(DFile file, int fromHandle = -1) {
-        int handle;
-        if(fromHandle == -1) {
-            handle = BassStreamFactory.CreateStreamFile(file.Filename, 0, 0, BASSFlag.BASS_STREAM_DECODE | BASSFlag.BASS_SAMPLE_MONO | BASSFlag.BASS_STREAM_PRESCAN);
-        } else {
-            handle = fromHandle;
-        }
-
-        float bpm = BassFx.BASS_FX_BPM_DecodeGet(handle, 0, file.Duration / 2, Utils.MakeLong(60, 330), BASSFXBpm.BASS_FX_BPM_MULT2, null, IntPtr.Zero);
-
-        if(fromHandle == -1) Bass.BASS_StreamFree(handle);
-
-        return bpm;
-    }
-
-    private BPMBEATPROC callback = default!; // This prevents the GC from collecting the delegate (https://www.radio42.com/bass/help/html/9b9af3f1-f0dd-42e8-898a-ed607b9d0f60.htm)
-    public double CalcDownbeat(DFile file, int fromHandle = -1) {
-        double downbeatAt = -1;
-        int handle;
-        if(fromHandle == -1) {
-            handle = BassStreamFactory.CreateStreamFile(file.Filename, 0, 0, BASSFlag.BASS_STREAM_DECODE | BASSFlag.BASS_SAMPLE_MONO | BASSFlag.BASS_STREAM_PRESCAN);
-        } else {
-            handle = fromHandle;
-        }
-
-        callback = new((int handle, double beatPosition, IntPtr user) => {
-            if(downbeatAt == -1) downbeatAt = beatPosition;
-        });
-
-        BassFx.BASS_FX_BPM_BeatDecodeGet(handle, 0, 60, BASSFXBpm.BASS_FX_BPM_DEFAULT, callback, IntPtr.Zero);
-        BassFx.BASS_FX_BPM_Free(handle);
-        if(fromHandle == -1) Bass.BASS_StreamFree(handle);
-
-        return downbeatAt;
-    }
-
-    public async Task UpdateFile(DFile file) {
-        await using CacheDbContext cache = await CacheDbContextFactory.CreateDbContextAsync();
-
-        // The Include is load-bearing, not a nicety: ApplyEditsFrom diffs the beat grid anchors in,
-        // and without it EF returns the row with an empty collection, so the diff reads every anchor
-        // as deleted and saving wipes the grid.
-        DFile? fileFromCache = await cache.Files
-            .Include(f => f.BeatGridMarkers)
-            .FirstOrDefaultAsync(f => f.Filename == file.Filename);
-        if(fileFromCache == null) throw new Exception($"File {file.Filename} not found in cache");
-
-        // Update the row in place. Removing it and adding "file" back left EF tracking two
-        // entities for the same row: while file.Id was still 0 that inserted a duplicate, and once
-        // it was not, Add threw "another instance with the same key value is already being
-        // tracked". Cue points belong to CuePoints.UpdateCuePoints(), so they are left alone.
-        fileFromCache.ApplyEditsFrom(file);
-        await cache.SaveChangesAsync();
-
-        // The anchors the dialog added arrived with Id 0 and have only now been given real ones.
-        // Copy them back onto the in-memory file, or the next save diffs against ids that never
-        // matched, deletes the rows it just wrote and inserts them again - id churn every time,
-        // and the same shape as the duplicate-row bug this method was fixed for.
-        file.BeatGridMarkers = [.. fileFromCache.BeatGridMarkers.Select(m => new DFile.BeatGridMarker {
-            Id = m.Id, Position = m.Position, BPM = m.BPM, IsDownbeat = m.IsDownbeat, IsReference = m.IsReference
-        })];
-
-        int index = files.FindIndex(f => f.Filename == file.Filename);
-        if(index >= 0) files[index] = file;
-
-        await InvokeAsync(StateHasChanged);
-        await FileUpdated.InvokeAsync(file);
-        await SelectedFileChanged.InvokeAsync(file);
-    }
-
-    private string GenerateWaveform(int handle) {
-        Bass.BASS_ChannelSetPosition(handle, 0, BASSMode.BASS_POS_BYTE);
-        long bufferLen = Bass.BASS_ChannelSeconds2Bytes(handle, TimeSlice);
-        Int16[] buffer = new Int16[bufferLen];
-
-        StringBuilder sb = new();
-        int maxValue = Int16.MaxValue / 2;
-
-        while(true) {
-            if(Bass.BASS_ChannelGetData(handle, buffer, buffer.Length) <= 0) break;
-            double avg = buffer.Average(b => b < 0 ? -b : b) / maxValue;
-            sb.Append(avg.ToString());
-            sb.Append('|');
-        }
-
-        return sb.ToString().TrimEnd('|');
-    }
-
     // The track being dragged. Not simply the selected one: the selection can move mid-drag, from a
     // MIDI controller or because the list was filled again.
     private DFile? draggedFile = null;
@@ -498,6 +287,20 @@
         draggedFile = null;
         return file == null ? null : files.FirstOrDefault(f => f.Filename == file.Filename) ?? file;
     }
+
+    // ---------------------------------------------------------------- edits, made here or on another page
+
+    private void HandleEdited(DFile file) => _ = InvokeAsync(async () => {
+        int index = files.FindIndex(f => f.Filename == file.Filename);
+        if(index < 0) return;
+        files[index] = file;
+        if(selectedFile == file.Filename) await SelectedFileChanged.InvokeAsync(file);
+        StateHasChanged();
+    });
+
+    private void HandleCuesEdited(DFile file) => _ = InvokeAsync(() => {
+        if(files.FirstOrDefault(f => f.Filename == file.Filename) is DFile mine) mine.CuePoints = file.CuePoints;
+    });
 
     // ---------------------------------------------------------------- tracks from somebody's computer
 
@@ -530,11 +333,8 @@
     // Somebody who picked a folder wants the track in that one, whatever others it is in.
     [JSInvokable]
     public Task<string?> FindTrack(string name, long size, string provider, string folder) => Task.Run(async () => {
-        if(provider != "") return ImportedTracks.Destination(provider, folder) is string chosen ? ImportedTracks.Find([], chosen, name, size) : null;
-
-        await using CacheDbContext cache = await CacheDbContextFactory.CreateDbContextAsync();
-        List<string> known = await cache.Files.Select(f => f.Filename).ToListAsync();
-        return ImportedTracks.Find(known, ImportedTracks.Folder, name, size);
+        if(provider == "") return await Program.Library.Find(name, size);
+        return ImportedTracks.Destination(provider, folder) is string chosen ? ImportedTracks.Find([], chosen, name, size) : null;
     });
 
     // Returns what went wrong, for whoever dropped it, or null.
@@ -545,10 +345,7 @@
         DFile? file = files.FirstOrDefault(f => f.Filename == path && !f.IsPlaceholder);
         if(file == null) {
             file = new() { Filename = path, IsPlaceholder = true };
-            await Task.Run(async () => {
-                await using CacheDbContext cache = await CacheDbContextFactory.CreateDbContextAsync();
-                await Analyze(file, cache, CancellationToken.None);
-            });
+            await Task.Run(() => Program.Library.Analyze(file, CancellationToken.None));
         }
         if(!file.IsValid) return "Diyokee cannot play this file";
 
@@ -590,17 +387,46 @@
     // to happen inside Task.Run, which raced that render: on a cold thread pool the render won, drew
     // no dialog, and nothing rendered again until some other click did - the "first double-click
     // shows nothing" bug. The Opened notification waits for the render that creates the dialog.
-    private void OpenTrackProperties() {
+    private async Task OpenTrackProperties() {
         if(showTrackProperties) return;
+
+        propertiesHold = SharedDialog.TrackProperties.TryOpen(() => Connection.IsUp, () => InvokeAsync(async () => {
+            CloseTrackProperties();
+            StateHasChanged();
+            await Notice.InvokeAsync("Track Properties was opened on another screen");
+        }));
+        if(propertiesHold == null) {
+            await Notice.InvokeAsync("Track Properties is open on another screen");
+            return;
+        }
+
         showTrackProperties = true;
         notifyTrackPropertiesOpened = true;
     }
+
+    private IDisposable? propertiesHold;
+
+    private void CloseTrackProperties() {
+        propertiesHold?.Dispose();
+        propertiesHold = null;
+        showTrackProperties = false;
+        trackProperties = null;
+        TrackSettingsDialogClosed.InvokeAsync();
+    }
+
+    // Something to tell whoever is at this page.
+    [Parameter]
+    public EventCallback<string> Notice { get; set; }
 
     private bool notifyTrackPropertiesOpened = false;
 
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if(firstRender) {
             componentCanRender = true;
+            if(!disposed) {         // here because OnInitialized is not called: see SetParametersAsync
+                Program.Library.Edited += HandleEdited;
+                Program.Library.CuesEdited += HandleCuesEdited;
+            }
             self = DotNetObjectReference.Create(this);
             IJSObjectReference module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Files.razor.js");
             await module.InvokeVoidAsync("connect", self, MediaProviderBase.SupportedExtensions, ImportedTracks.Route, ImportedTracks.Header);

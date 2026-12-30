@@ -110,7 +110,7 @@
                                 @onclick="() => {
                                 selectedMediaProvider = provider;
                                 // FIXME: Hopefully we can find an easier way to do this...
-                                selectedMediaProvider.InitialPath = Program.Settings.MediaProviders.First(mp => mp.Id == provider.Id).InitialPath;
+                                selectedMediaProvider.InitialPath = lastFolders.GetValueOrDefault(provider.Id, provider.InitialPath);
                                 SelectedFolderChanged(string.Empty);
                                 shouldRender = true;
                             }">
@@ -140,8 +140,13 @@
                 SelectedFileChanged="SelectedFileChanged"
                 FileUpdated="UpdateLoadedFile"
                 TracksImported="HandleTracksImported"
+                Notice="ShowNotice"
                 @ref="filesComponent" />
         </div>
+
+        @if(notice != "") {
+            <div class="notice">@notice</div>
+        }
 
         @if(showSettingsDialog) {
             <Settings
@@ -184,7 +189,6 @@
     private Knob? mainGain = null!;
 
     private bool shouldRender = true;
-    private bool enableMidiEvents = true;
 
     private Dictionary<string, string> cssVariables = [];
 
@@ -205,8 +209,13 @@
         shouldRender = true;
     }
 
+    // Where this page last was in each provider. The settings have the last of anybody's, which is where
+    // a page that is opened starts.
+    private readonly Dictionary<string, string> lastFolders = [];
+
     private void SelectedFolderChanged(string folder) {
         if(selectedMediaProvider == null) return;
+        lastFolders[selectedMediaProvider.Id] = selectedMediaProvider.RootPath == folder ? "" : folder;
 
         Program.Settings.MediaProviders.ForEach(mp => {
             if(mp.Id == selectedMediaProvider.Id) {
@@ -264,8 +273,31 @@
         }
     }
 
+    // Said to whoever is at this page, for a few seconds.
+    private string notice = "";
+    private async Task ShowNotice(string text) {
+        notice = text;
+        shouldRender = true;
+        await Task.Delay(4000);
+        if(notice != text) return;
+        notice = "";
+        shouldRender = true;
+    }
+
+    private IDisposable? settingsHold;
+
     private async Task OpenSettingsDialog() {
-        enableMidiEvents = false;
+        if(showSettingsDialog) return;
+
+        settingsHold = SharedDialog.Settings.TryOpen(() => Connection.IsUp, () => InvokeAsync(async () => {
+            CloseSettingsDialog(false);
+            await ShowNotice("Settings was opened on another screen");
+            StateHasChanged();
+        }));
+        if(settingsHold == null) {
+            await ShowNotice("Settings is open on another screen");
+            return;
+        }
         showSettingsDialog = true;
 
         shouldRender = true;
@@ -332,7 +364,10 @@
             MediaProviderLocal nmp = new("default", "default", MediaProviderLocal.DefaultDirectory);
             //throw new Exception("No valid media providers found");
         } else {
-            selectedMediaProvider = this.mediaProviders[0];
+            // The one being looked at, where it was, if it is still there.
+            string? current = selectedMediaProvider?.Id;
+            selectedMediaProvider = this.mediaProviders.FirstOrDefault(p => p.Id == current) ?? this.mediaProviders[0];
+            selectedMediaProvider.InitialPath = lastFolders.GetValueOrDefault(selectedMediaProvider.Id, selectedMediaProvider.InitialPath);
         }
     }
 
@@ -343,7 +378,8 @@
             await JS.InvokeVoidAsync("forceRefresh");
         }
 
-        enableMidiEvents = true;
+        settingsHold?.Dispose();
+        settingsHold = null;
         showSettingsDialog = false;
 
         shouldRender = true;
@@ -364,6 +400,7 @@
         Deck.AudioDevicesChanged -= HandleAudioDevicesChanged;
         Mixer.Changed -= HandleMixerChanged;
         Mixer.Detach(this);
+        settingsHold?.Dispose();
     }
 
     private void HandleAudioDevicesChanged() {
@@ -386,7 +423,6 @@
 
     // A browser that crashed or lost the network with a dialog open must not keep the controller off
     // the decks for the minutes the server goes on waiting for it.
-    bool IConsolePage.TakesMidi => enableMidiEvents || !Connection.IsUp;
     bool IConsolePage.Snap => Snap || !Connection.IsUp;
     Deck? IConsolePage.PreviewDeck => Connection.IsUp ? filesComponent?.PreviewDeck : null;
 
@@ -416,6 +452,8 @@
     void IConsolePage.Displaced() {
         displaced = true;
         InvokeAsync(() => {
+            settingsHold?.Dispose();
+            showSettingsDialog = false;
             shouldRender = true;
             StateHasChanged();
         });

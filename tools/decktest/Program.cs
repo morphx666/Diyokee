@@ -2,15 +2,21 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.WebSockets;
 using Diyokee;
+using Diyokee.Data;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Un4seen.Bass;
 using Un4seen.Bass.AddOn.Fx;
 using Un4seen.Bass.AddOn.Midi;
+using Newtonsoft.Json;
 using App = global::Program;
+using AppSettings = Diyokee.Settings;
+using PlayerSettings = Diyokee.Settings.PlayerSettings;
 
 // Correctness tests for Classes/Deck.cs: a whole deck - engine, effects, tempo stream, splitters
 // and mixer - loaded, played, looped, scratched and synced with no browser and no page anywhere.
@@ -427,6 +433,7 @@ internal static class DeckTest {
 
         MixerChecks(track, other);
         SessionChecks();
+        SharingChecks();
 
         Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} check(s) FAILED.");
         return failures == 0 ? 0 : 1;
@@ -434,7 +441,6 @@ internal static class DeckTest {
 
     // A page as the mixer sees one.
     sealed class FakePage : IConsolePage {
-        public bool TakesMidi { get; set; } = true;
         public bool Snap => true;
         public Deck? PreviewDeck => null;
         public int Browsed, Displacements;
@@ -529,12 +535,18 @@ internal static class DeckTest {
         mixer.Attach(second);
         mixer.Detach(first);
         Check("a newer page takes over, and the older one closing does not matter", first.Displacements == 1 && mixer.Page == second);
-        second.TakesMidi = false;
-        Midi("Stop", "player0", 127);
-        Check("the open settings dialog keeps the controller off the decks", a.IsPlaying);
         mixer.Detach(second);
+
+        IDisposable learning = mixer.PauseMidi(), alsoLearning = mixer.PauseMidi();
+        learning.Dispose();
+        learning.Dispose();
+        Thread.Sleep(700);
         Midi("Stop", "player0", 127);
-        Check("until its page closes", !a.IsPlaying);
+        Check("a control being learned keeps the controller off the decks", a.IsPlaying);
+        alsoLearning.Dispose();
+        Midi("Stop", "player0", 127);
+        Check("and so does letting go of it", a.IsPlaying);
+        Check("until a moment later", Until(() => { Midi("Stop", "player0", 127); return !a.IsPlaying; }));
 
         a.Dispose();
         b.Dispose();
@@ -663,6 +675,115 @@ internal static class DeckTest {
             endPoll.TrySetResult();
             app.StopAsync(new CancellationTokenSource(2000).Token).Wait();
         }
+    }
+
+    sealed class Caches : IDbContextFactory<CacheDbContext> {
+        public CacheDbContext CreateDbContext() => new(new ConfigurationBuilder().Build());
+    }
+
+    // What two pages share besides the decks: the dialogs, the settings and the tracks.
+    static void SharingChecks() {
+        // ------------------------------------------------------------------ 15
+        Console.WriteLine("[15] Two pages at once");
+
+        SharedDialog dialog = new();
+        bool firstThere = true;
+        int taken = 0;
+        IDisposable? first = dialog.TryOpen(() => firstThere, () => taken++);
+        Check("a dialog open on one page does not open on another", first != null && dialog.TryOpen(() => true, () => { }) == null);
+        first!.Dispose();
+        first = dialog.TryOpen(() => firstThere, () => taken++);
+        Check("until it is closed", first != null);
+        firstThere = false;
+        IDisposable? second = dialog.TryOpen(() => true, () => { });
+        Check("or the browser that has it is gone, which is told", second != null && taken == 1);
+        first!.Dispose();
+        Check("and closing it late does not let go of the other's", dialog.TryOpen(() => true, () => { }) == null);
+
+        // The live settings go on changing while a copy of them is edited.
+        AppSettings live = new();
+        live.MediaProviders.AddRange([new() { Id = "a", Name = "A" }, new() { Id = "b", Name = "B" }, new() { Id = "c", Name = "C" }]);
+        AppSettings edited = (AppSettings)live.Clone();
+        string opened = JsonConvert.SerializeObject(edited);
+
+        live.Playback.Players[0].LoopSize = 2;
+        live.Playback.Players[1].Fx.ChopperPattern = [7, 6, 5, 4, 3, 2, 1, 0];
+        live.Playback.WaveformZoom = 9;
+        live.UIElements["main-resize-vertical"] = "500";
+        live.MediaProviders[0].InitialPath = "House";
+        live.MediaProviders.Add(new() { Id = "new", Name = "Imported" });
+
+        edited.Playback.Players[0].Name = "Left";
+        edited.Playback.LockOnPlay = !live.Playback.LockOnPlay;
+        edited.UIElements["vu-color-hi"] = "#123456";
+        edited.MediaProviders[0].Name = "Renamed";
+        edited.MediaProviders.RemoveAt(1);
+
+        AppSettings merged = SettingsMerge.Merge(opened, edited, live);
+        Check("saving the settings keeps what was edited", merged.Playback.Players[0].Name == "Left" && merged.Playback.LockOnPlay == edited.Playback.LockOnPlay
+              && merged.UIElements["vu-color-hi"] == "#123456");
+        Check("and what changed meanwhile", merged.Playback.Players[0].LoopSize == 2 && merged.Playback.Players[1].Fx.ChopperPattern[0] == 7
+              && merged.Playback.WaveformZoom == 9 && merged.UIElements["main-resize-vertical"] == "500");
+        Check("down to one provider's name and folder", string.Join(",", merged.MediaProviders.Select(p => $"{p.Id}:{p.Name}:{p.InitialPath}")) == "a:Renamed:House,c:C:,new:Imported:",
+              string.Join(",", merged.MediaProviders.Select(p => $"{p.Id}:{p.Name}:{p.InitialPath}")));
+        Check("and nothing is lost when neither changed", JsonConvert.SerializeObject(SettingsMerge.Merge(opened, (AppSettings)edited.Clone(), (AppSettings)edited.Clone())) == JsonConvert.SerializeObject(edited));
+
+        // The library, on a cache of its own beside this program.
+        string data = Path.Combine(AppContext.BaseDirectory, "Data");
+        Directory.CreateDirectory(data);
+        foreach(string old in Directory.GetFiles(data, "cache.db*")) File.Delete(old);
+        Caches caches = new();
+        using(CacheDbContext cache = caches.CreateDbContext()) cache.Database.Migrate();
+
+        TrackLibrary library = new(caches);
+        DFile? told = null, toldCues = null;
+        library.Edited += f => told = f;
+        library.CuesEdited += f => toldCues = f;
+
+        string path = MakeTrack("library", 12).Filename;
+        DFile mine = new() { Filename = path, IsPlaceholder = true }, theirs = new() { Filename = path, IsPlaceholder = true };
+        Task.WaitAll(library.Analyze(mine, default), library.Analyze(theirs, default));
+        int Rows() { using CacheDbContext cache = caches.CreateDbContext(); return cache.Files.Count(); }
+        Check("two pages listing a new track analyse it once", Rows() == 1 && mine.Id != 0 && mine.Id == theirs.Id && !mine.IsPlaceholder);
+        // Not which tempo: a clip this short is too little for the detector to be held to it.
+        Check("and both know as much about it", mine.BPM > 0 && theirs.BPM == mine.BPM && mine.Waveform != "" && theirs.Waveform == mine.Waveform && theirs.Key == mine.Key);
+
+        string bad = Path.Combine(AppContext.BaseDirectory, "bad.mp3");
+        File.WriteAllText(bad, "not music");
+        DFile broken = new() { Filename = bad, IsPlaceholder = true };
+        library.Analyze(broken, default).Wait();
+        Check("a broken one says so, and has a name to show", !broken.IsValid && broken.Title == "bad.mp3" && Rows() == 1);
+
+        mine.Title = "Edited";
+        mine.BeatGridMarkers = [new() { Position = 0.5, BPM = 120 }];
+        library.SaveEdits(mine).Wait();
+        DFile again = new() { Filename = path };
+        library.Analyze(again, default).Wait();
+        Check("an edit is kept, and everybody is told", told == mine && again.Title == "Edited" && again.BeatGridMarkers.Count == 1 && again.BeatGridMarkers[0].Id == mine.BeatGridMarkers[0].Id);
+
+        mine.CuePoints = [new() { Name = "One", Position = 1 }, new() { Name = "Two", Position = 2 }];
+        library.SaveCuePoints(mine).Wait();
+        int[] ids = [.. mine.CuePoints.Select(c => c.Id)];
+        mine.CuePoints[1].Name = "Second";
+        mine.CuePoints = [.. mine.CuePoints, new() { Name = "Three", Position = 3 }];
+        library.SaveCuePoints(mine).Wait();
+        again = new() { Filename = path };
+        library.Analyze(again, default).Wait();
+        Check("so are its cues, which stay the same rows", toldCues == mine && ids.All(i => i != 0) && string.Join(",", again.CuePoints.OrderBy(c => c.Position).Select(c => c.Name)) == "One,Second,Three"
+              && again.CuePoints.OrderBy(c => c.Position).Take(2).Select(c => c.Id).SequenceEqual(ids));
+        mine.CuePoints = [.. mine.CuePoints.Skip(1)];
+        library.SaveCuePoints(mine).Wait();
+        Check("and saving them leaves the rest alone", mine.CuePoints[0].Id == ids[1] && again.Title == "Edited");
+
+        Deck deck = new(new PlayerSettings());
+        DFile copy = new() { Filename = path };
+        library.Analyze(copy, default).Wait();
+        deck.Load(copy);
+        int changes = 0;
+        deck.Changed += () => changes++;
+        deck.TakeCues(mine);
+        Check("a deck with its own copy of the track takes them on", changes == 1 && deck.File == copy && copy.CuePoints.Count == 2);
+        deck.Dispose();
     }
 
     // Tracks dragged in from a computer: what they are called here, and that a copy is whole or absent.
