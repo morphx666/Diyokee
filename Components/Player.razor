@@ -1813,6 +1813,7 @@
     private void SetLoopSize(double size, bool resetStart) {
         loopSize = size;
         if(loopJumpLock) jumpSize = loopSize;
+        UpdateSettings(); // Before the returns below, or a size picked on an empty deck is never saved.
 
         if(File == null) return;
 
@@ -1836,8 +1837,6 @@
             // when it wraps.
             if(resetStart || (position <= Loop.End && loopSize > 1)) engine?.ArmLoop(Loop.End);
         }
-
-        UpdateSettings();
     }
 
     private void SetJumpSize(double size) {
