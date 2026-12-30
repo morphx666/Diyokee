@@ -10,7 +10,7 @@ The controls are the usual ones. What is worth knowing:
 - Load a track by dragging it onto a player or selecting it and clicking <img src="https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/wwwroot/images/readme/eject.svg" width="12">, or with `Shift+Ctrl+A` / `Shift+Ctrl+B`. `Shift+Ctrl+S` opens Settings.
 - **Holding `Shift` suppresses beat snapping** wherever it would otherwise apply - setting the cue, jumping, dragging the playhead.
 - Faders and knobs take the scroll wheel as well as click and drag.
-- Right-click the Eq control for [presets from popular mixing consoles](http:/xfx.net/ftp/diyokee-releases/diyokee-switch-eq-profiles.mp4).
+- The EQ can use the frequencies of popular mixing consoles: pick one under Settings > Playback > Equalizer Profile.
 - The <img src="https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/wwwroot/images/readme/down-left-and-up-right-to-center.svg" width="12"> button sets the deck's single cue point; hold <img src="https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/wwwroot/images/readme/forward-step.svg" width="12"> to play from it. The Cue tab keeps as many named cue points as you like.
 - Use the Jump and Cue buttons to switch between the Loop/Jump and Cue tabs.
   ![image](https://github.com/user-attachments/assets/0487c141-c905-4c06-971a-43369ebf5403)
