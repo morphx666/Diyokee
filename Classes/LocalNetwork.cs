@@ -5,6 +5,9 @@ using System.Net.Sockets;
 namespace Diyokee;
 
 public static class LocalNetwork {
+    // This computer's name, bare; add .local for what the rest of the network looks it up by.
+    public static string HostName => Dns.GetHostName().Split('.')[0].ToLowerInvariant();
+
     // The address another device on the LAN reaches this computer at: the IPv4 address of the first
     // adapter that is up and has a gateway, which leaves out loopback and the virtual switches that
     // have no route out. Null when there is none - this computer is then only reachable from itself.

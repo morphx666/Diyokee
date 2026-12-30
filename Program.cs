@@ -47,6 +47,7 @@ internal class Program {
             string[] tokens = Settings.WebHostUrl.Split(":");
             if(tokens.Length > 2 && int.TryParse(tokens[2], out int port)) kestrelPort = port;
             serverOptions.ListenAnyIP(kestrelPort);
+            SecureConsole.Configure(serverOptions);
         });
 
         if(Settings.WebHostUrl != "") {
@@ -119,17 +120,23 @@ internal class Program {
             autoStart = false;
 #endif
 
-            string url = LocalNetwork.Reachable(Settings.WebHostUrl);
-            string line = new('—', 48);
-            Logger.LogInformation(
-                $"""
+            // Said once the https port is open, or has turned out not to, so that it is only listed if it works.
+            _ = Task.Run(async () => {
+                await SecureConsole.Apply(false);
 
-                {line}
-                You may now open your browser and navigate to:
-                {url}
-                {line}
+                string urls = LocalNetwork.Reachable(Settings.WebHostUrl);
+                if(SecureConsole.Url is string secure) urls += $"{Environment.NewLine}    {secure}";
+                string line = new('—', 48);
+                Logger.LogInformation(
+                    $"""
 
-            """);
+                    {line}
+                    You may now open your browser and navigate to:
+                    {urls}
+                    {line}
+
+                """);
+            });
 
             if(autoStart && Settings.WebHostUrl != "") {
                 Process.Start(new ProcessStartInfo {

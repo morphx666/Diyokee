@@ -47,6 +47,57 @@
                         </div>
                     </div>
                 </div>
+
+                @* Laid out as the stream is, in the Audio panel, and applied on Save like it. *@
+                <div class="group">
+                    <div class="group-title">Secure Connection</div>
+
+                    <div class="stream-head">
+                        <div class="field">
+                            <InputCheckbox id="https-enabled" @bind-value="settings.Https.Enabled" />
+                            <label for="https-enabled">Also open Diyokee over https, for other computers</label>
+                        </div>
+                        <span class="stream-status @SecureConsole.State.ToString().ToLowerInvariant()"><i></i>@HttpsStatusText</span>
+                    </div>
+
+                    @if (SecureConsole.State == SecureConsole.States.Failed)
+                    {
+                        <div class="stream-problem">@SecureConsole.Error.</div>
+                    }
+
+                    <div class="stream-grid @(settings.Https.Enabled ? "" : "dimmed")">
+                        <label class="stream-label" for="https-port">Port</label>
+                        <div class="stream-endpoint">
+                            <InputNumber id="https-port" min="1" max="65535" @bind-value="settings.Https.Port" />
+                        </div>
+
+                        @if (HttpsPortProblem is string httpsProblem)
+                        {
+                            <span></span>
+                            <div class="stream-problem">@httpsProblem</div>
+                        }
+
+                        <span class="stream-label">Open at</span>
+                        <div class="stream-urls">
+                            @foreach (var (where, url) in HttpsUrls)
+                            {
+                                <div class="stream-url">
+                                    <span class="where">@where</span>
+                                    <code>@url</code>
+                                    <button type="button" title="Copy the address" data-copy="@url">
+                                        <i class="fa-solid fa-copy"></i><i class="fa-solid fa-check"></i>
+                                    </button>
+                                </div>
+                            }
+                            <div class="note">The browser will warn that it does not know who made the certificate: Diyokee did, on this computer. Choose Advanced, then proceed. The port may need to be allowed through this computer's firewall.</div>
+                        </div>
+                    </div>
+
+                    @if (HttpsChanged)
+                    {
+                        <div class="stream-pending"><i class="fa-solid fa-circle-info"></i> Applies when you save. Pages open over https will be disconnected.</div>
+                    }
+                </div>
             </div>
 
             @* ---------------------------------------------------------------- Audio *@
@@ -110,8 +161,8 @@
                                 <div class="stream-url">
                                     <span class="where">@where</span>
                                     <code>@url</code>
-                                    <button type="button" title="Copy the address" @onclick="() => CopyStreamUrl(url)">
-                                        <i class="fa-solid @(copiedStreamUrl == url ? "fa-check" : "fa-copy")"></i>
+                                    <button type="button" title="Copy the address" data-copy="@url">
+                                        <i class="fa-solid fa-copy"></i><i class="fa-solid fa-check"></i>
                                     </button>
                                 </div>
                             }
@@ -1039,6 +1090,7 @@
         settings.Encoder.Url = NormalizeMountPoint(settings.Encoder.Url);
         if (StreamPortProblem is not null) settings.Encoder.Port = Program.Settings.Encoder.Port;
         bool streamChanged = StreamChanged;
+        if (HttpsPortProblem is not null) settings.Https.Port = Program.Settings.Https.Port;
 
         // What else has changed while the dialog was open stays as it is now.
         Program.Settings = SettingsMerge.Merge(opened, settings, Program.Settings);
@@ -1048,6 +1100,8 @@
         // After the assignment, since the encoder reads Program.Settings. Only on a change: a
         // restart drops every listener.
         if (streamChanged) Program.RestartEncoder();
+        // Not waited for: this page may be on the very port that is being closed.
+        _ = Task.Run(() => SecureConsole.Apply());
         await Program.Settings.Save();
         await MidiControllerProfile.SaveAll(Program.MidiControllersProfiles);
 
@@ -1066,8 +1120,6 @@
 
     // Constant bitrates LAME accepts, from talk radio to as good as MP3 gets.
     private static readonly int[] StreamBitrates = [96, 128, 160, 192, 256, 320];
-
-    private string? copiedStreamUrl;
 
     // Resolved once per dialog: it walks the network adapters.
     private readonly string? networkHost = LocalNetwork.FindHost();
@@ -1102,7 +1154,43 @@
             if (port < 1 || port > 65535) return "Choose a port between 1 and 65535.";
             if (Uri.TryCreate(settings.WebHostUrl, UriKind.Absolute, out Uri? console) && console.Port == port)
                 return $"Port {port} is the one the console itself uses.";
+            if (settings.Https.Enabled && settings.Https.Port == port) return $"Port {port} is the one the console uses for https.";
             return null;
+        }
+    }
+
+    // ---------------------------------------------------------------- Secure connection
+
+    private static string HttpsStatusText => SecureConsole.State switch
+    {
+        SecureConsole.States.Running => "On",
+        SecureConsole.States.Starting => "Starting",
+        SecureConsole.States.Failed => "Not running",
+        _ => "Off"
+    };
+
+    private bool HttpsChanged => Program.Settings.Https.Enabled != settings.Https.Enabled
+        || settings.Https.Enabled && Program.Settings.Https.Port != settings.Https.Port;
+
+    private string? HttpsPortProblem
+    {
+        get
+        {
+            int port = settings.Https.Port;
+            if (port < 1 || port > 65535) return "Choose a port between 1 and 65535.";
+            if (Uri.TryCreate(settings.WebHostUrl, UriKind.Absolute, out Uri? console) && console.Port == port)
+                return $"Port {port} is the one the console uses without https.";
+            if (settings.Encoder.Enabled && settings.Encoder.Port == port) return $"Port {port} is the one the stream uses.";
+            return null;
+        }
+    }
+
+    private IEnumerable<(string Where, string Url)> HttpsUrls
+    {
+        get
+        {
+            if (networkHost is not null) yield return ("By address", $"https://{networkHost}:{settings.Https.Port}/");
+            yield return ("By name", $"https://{LocalNetwork.HostName}.local:{settings.Https.Port}/");
         }
     }
 
@@ -1128,24 +1216,6 @@
         string kept = new((mount ?? "").Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '/').ToArray());
         kept = kept.Trim('/');
         return kept.Length == 0 ? "stream" : kept;
-    }
-
-    private async Task CopyStreamUrl(string url)
-    {
-        try
-        {
-            await JS.InvokeVoidAsync("navigator.clipboard.writeText", url);
-        }
-        catch (JSException)
-        {
-            return; // No clipboard outside a secure context; the address is still selectable.
-        }
-
-        copiedStreamUrl = url;
-        StateHasChanged();
-        await Task.Delay(1500);
-        if (copiedStreamUrl == url) copiedStreamUrl = null;
-        StateHasChanged();
     }
 
     private void DeleteProvider(Diyokee.Settings.MediaProvider provider)

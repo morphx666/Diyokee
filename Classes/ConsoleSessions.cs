@@ -275,7 +275,7 @@ public sealed class ConsoleSessions {
         }
 
         if(verdict == Verdicts.NeedsIPv4 && !blazor && !import && IPv4Beside(connection.LocalIpAddress) is string host) {
-            context.Response.Redirect($"http://{host}:{connection.LocalPort}/");
+            context.Response.Redirect($"{context.Request.Scheme}://{host}:{connection.LocalPort}/");
             return;
         }
 

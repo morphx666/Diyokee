@@ -207,6 +207,41 @@
             // The field owns the blur that closes the list, so it needs the focus.
             list.closest(".field")?.focus({ preventScroll: true });
         }
+
+        // A button with data-copy copies that text. Here rather than on the server, because a browser
+        // only allows it as part of the click itself.
+        document.addEventListener("click", async e => {
+            const button = e.target.closest?.("[data-copy]");
+            if(!button) return;
+            if(!await copyText(button.dataset.copy)) return;
+
+            button.classList.add("copied");
+            clearTimeout(button.copiedTimer);
+            button.copiedTimer = setTimeout(() => button.classList.remove("copied"), 1500);
+        });
+
+        async function copyText(text) {
+            // There is no clipboard on a page that is neither https nor localhost, which is how
+            // another computer usually sees the console; the old way still works there.
+            if(navigator.clipboard) {
+                try {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                } catch { }
+            }
+
+            const focused = document.activeElement;
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.readOnly = true;
+            area.style.cssText = "position: fixed; top: 0; left: 0; opacity: 0;";
+            document.body.append(area);
+            area.select();
+            const copied = document.execCommand("copy");
+            area.remove();
+            focused?.focus({ preventScroll: true });
+            return copied;
+        }
     </script>
 </body>
 

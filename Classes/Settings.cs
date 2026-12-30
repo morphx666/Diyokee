@@ -146,7 +146,14 @@ namespace Diyokee {
             [JsonProperty("chopper-pattern")] public int[] ChopperPattern { get; set; } = [0, 1, 2, 3, 4, 5, 6, 7];
         }
 
+        // The console over https, beside the plain one at WebHostUrl. See SecureConsole.
+        public class HttpsOptions {
+            [JsonProperty("enabled")] public bool Enabled { get; set; } = false;
+            [JsonProperty("port")] public int Port { get; set; } = 5002;
+        }
+
         [JsonProperty("webhost-url")] public string WebHostUrl { get; set; } = "http://localhost:5001";
+        [JsonProperty("https")] public HttpsOptions Https { get; set; } = new();
         [JsonProperty("bassnet-reg-email")] public string BassNetRegEmail { get; set; } = "";
         [JsonProperty("bassnet-reg-key")] public string BassNetRegKey { get; set; } = "";
         [JsonProperty("media-providers")] public List<MediaProvider> MediaProviders { get; set; } = [];
@@ -196,8 +203,8 @@ namespace Diyokee {
                 settings = new();
             }
 
-            // From when the console could be served over https, to be reached from outside. It no longer
-            // can, and the public name such an address was for would not lead back here.
+            // From when this address could be https, to be reached from outside. It is always the plain
+            // one now, and the public name it had would not lead back here. Https has its own setting.
             if(Uri.TryCreate(settings.WebHostUrl, UriKind.Absolute, out Uri? url) && url.Scheme == Uri.UriSchemeHttps) {
                 settings.WebHostUrl = $"http://localhost:{url.Port}";
             }
