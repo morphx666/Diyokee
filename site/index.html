@@ -169,6 +169,8 @@ p{margin:0}
 .start-h{font-size:clamp(22px,2.2vw,26px)}
 .steps{display:grid;gap:22px}
 .step{display:grid;grid-template-columns:34px minmax(0,1fr);gap:4px 16px;align-content:start}
+.steps.quick{margin-top:clamp(32px,4vw,44px)}
+@media(min-width:880px){.steps.quick{grid-template-columns:repeat(3,minmax(0,1fr));gap:32px}}
 .step b{grid-row:span 2;display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--b);color:#06191a;font-weight:700}
 .step p{color:var(--mute)}
 .video{margin:0;display:grid;gap:12px}
@@ -327,7 +329,7 @@ footer a:hover{color:var(--ink)}
       </div>
       <div class="feat">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>
-        <h3>Stream your set</h3>
+        <h3>Live streaming</h3>
         <p>A built-in encoder serves the master output as an MP3 stream, up to <span class="mono">320</span> kbps. Listeners get a web page with a player and the track that's on, or can tune in with any media player.</p>
       </div>
       <div class="feat">
@@ -402,7 +404,7 @@ footer a:hover{color:var(--ink)}
       </article>
       <article>
         <div class="figure"><img src="img/routing.webp" width="2048" height="1308" alt="The Output Routing matrix: every sound card's speakers as columns, with Master and Monitor rows of checkboxes, above the settings of the built-in stream."></div>
-        <h3>Route every output</h3>
+        <h3>Every output, routed</h3>
         <p>One matrix covers every sound card and each of its speakers, for both the master and the headphone monitor. Changes are heard live, before they are saved.</p>
       </article>
       <article>
@@ -418,15 +420,14 @@ footer a:hover{color:var(--ink)}
   <div class="wrap">
     <div class="split">
       <div class="txt">
-        <h2>Put your set on air</h2>
-        <p class="lede">Diyokee is its own radio station. Switch the stream on and whatever leaves the master goes out live, with no other software and no account to sign up for.</p>
+        <h2>Your set, on air</h2>
+        <p class="lede">Diyokee is its own radio station. Whatever leaves the master goes out live, on your network or beyond it, with no other software and no account.</p>
         <ul class="ticks">
           <li><strong>A page for your listeners.</strong> One link opens a player on a phone or a computer, with nothing to install.</li>
           <li><strong>They see what's playing.</strong> Title, artist, BPM, key and waveform, with both tracks on show during a mix.</li>
           <li><strong>Any media player works too.</strong> There is a plain MP3 stream for them, up to <span class="mono">320</span> kbps.</li>
           <li><strong>Only the mix goes out.</strong> What you cue in your headphones stays with you, and listeners never reach the console.</li>
         </ul>
-        <p class="note">Listeners on your network can tune in right away. For the rest of the world, open the stream's port on your router.</p>
       </div>
       <div class="listen">
         <div class="figure"><img src="img/listen.webp" width="1536" height="1020" alt="The listening page, marked On air: Cant You Feel It by DJ Licious and Dero's Rave by Dero, each with its BPM, key and waveform, a bar showing both are in the mix, and a Stop button with a volume slider."></div>
@@ -437,11 +438,11 @@ footer a:hover{color:var(--ink)}
     <div class="split rev" id="together">
       <div class="txt">
         <h2>Two DJs, one console</h2>
-        <p class="lede">Open Diyokee on a second computer on your network and play back to back, on the same decks at the same time. Every move one of you makes shows up on the other's screen as it happens.</p>
+        <p class="lede">Two computers on the same network share the same decks at the same time, for playing back to back. Every move one DJ makes shows up on the other's screen as it happens.</p>
         <ul class="ticks">
           <li><strong>Everything is shared.</strong> Decks, faders, EQ, effects, loops and cues are live on both screens.</li>
-          <li><strong>Browse on your own.</strong> Each of you looks for the next track without moving the other's list, and can drop in files from your own computer.</li>
-          <li><strong>You decide who joins.</strong> A second computer waits until you press Allow, and there is room for two.</li>
+          <li><strong>Separate browsing.</strong> Each DJ looks for the next track without moving the other's list, and can bring in files from their own computer.</li>
+          <li><strong>Nobody joins uninvited.</strong> A second computer gets in only with your approval, and there is room for two.</li>
           <li><strong>One sound.</strong> The music always comes from the computer running Diyokee, so there is only ever one mix.</li>
         </ul>
       </div>
@@ -453,11 +454,11 @@ footer a:hover{color:var(--ink)}
 
     <div class="remote" id="remote-controller">
       <div class="txt">
-        <h2>Bring your own controller</h2>
-        <p class="lede">A DJ controller doesn't have to be plugged into the computer running Diyokee. Connect it to the one you're sitting at, and the browser passes every knob, pad and platter on to the decks.</p>
+        <h2>Your controller, on any computer</h2>
+        <p class="lede">A DJ controller doesn't have to be plugged into the computer running Diyokee. The browser on another computer passes every knob, pad and platter on to the decks.</p>
       </div>
       <div class="flow">
-        <div class="node"><span class="lbl">USB</span><h3>Your controller</h3><p>Plugged into your laptop, and set up with any of the profiles Diyokee has.</p></div>
+        <div class="node"><span class="lbl">USB</span><h3>Your controller</h3><p>Plugged into your laptop, and working with any of the profiles Diyokee has.</p></div>
         <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16m-5-5 5 5-5 5"/></svg></div>
         <div class="node mid"><span class="lbl">Chrome, Edge…</span><h3>Your browser</h3><p>Reads the controller and sends each move over the network. It remembers your controller for next time.</p></div>
         <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16m-5-5 5 5-5 5"/></svg></div>
@@ -465,7 +466,7 @@ footer a:hover{color:var(--ink)}
       </div>
       <div class="needs">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8v.1"/></svg>
-        <p><strong>Using a controller from another computer works only in Chromium-based browsers,</strong> such as Chrome and Edge, with Diyokee's Secure Connection turned on. The rest of the console, and a controller plugged into the computer running Diyokee, don't need either.</p>
+        <p><strong>Using a controller from another computer works only in Chromium-based browsers,</strong> such as Chrome and Edge. The rest of the console, and a controller plugged into the computer running Diyokee, don't need one.</p>
       </div>
     </div>
   </div>
@@ -499,12 +500,8 @@ footer a:hover{color:var(--ink)}
 
     <div class="start" id="start">
       <div class="txt">
-        <h3 class="start-h">Up and running in three steps</h3>
-        <div class="steps">
-          <div class="step"><b>1</b><h3>Download</h3><p>Grab the zip for your platform below and unzip it anywhere.</p></div>
-          <div class="step"><b>2</b><h3>Run</h3><p>Start <code>Diyokee-server</code>. On a Mac, follow the <a href="#mac">first-time setup</a> instead.</p></div>
-          <div class="step"><b>3</b><h3>Open</h3><p>Point a browser at <code>http://localhost:5001</code> and load a track onto each deck.</p></div>
-        </div>
+        <h2>See it in action</h2>
+        <p class="lede">The basics of Diyokee in three and a half minutes of video.</p>
       </div>
       <figure class="video">
         <div class="figure">
@@ -531,6 +528,11 @@ footer a:hover{color:var(--ink)}
       <a href="https://xfx.net/ftp/diyokee-releases/diyokee-osx-x64.zip"><span class="os">macOS</span><span class="arch">Intel</span><span class="get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download zip</span></a>
       <a href="https://xfx.net/ftp/diyokee-releases/diyokee-linux-x64.zip"><span class="os">Linux</span><span class="arch">x64</span><span class="get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download zip</span></a>
       <a href="https://xfx.net/ftp/diyokee-releases/diyokee-linux-arm64.zip"><span class="os">Linux</span><span class="arch">Arm64, including Raspberry Pi 4</span><span class="get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download zip</span></a>
+    </div>
+    <div class="steps quick">
+      <div class="step"><b>1</b><h3>Download</h3><p>Grab the zip for your platform and unzip it anywhere.</p></div>
+      <div class="step"><b>2</b><h3>Run</h3><p>Start <code>Diyokee-server</code>. On a Mac, follow the <a href="#mac">first-time setup</a> instead.</p></div>
+      <div class="step"><b>3</b><h3>Open</h3><p>Point a browser at <code>http://localhost:5001</code> and load a track onto each deck.</p></div>
     </div>
     <div class="mac" id="mac">
       <div class="txt">
@@ -573,7 +575,7 @@ footer a:hover{color:var(--ink)}
   <div class="wrap">
     <div>
       <h2>Free, open source, and looking for DJs</h2>
-      <p>Diyokee is MIT licensed and built in the open with .NET and the BASS audio library. Try it on a real set, and tell us what breaks or what's missing by opening an issue on GitHub.</p>
+      <p>Diyokee is MIT licensed and built in the open with .NET and the BASS audio library. It gets better with every real set it's played on, and reports of what breaks or what's missing are always welcome on GitHub.</p>
     </div>
     <div class="ctas">
       <a class="btn pri" href="https://github.com/morphx666/Diyokee">
