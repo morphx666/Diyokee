@@ -258,7 +258,9 @@ public sealed class TrackLibrary(IDbContextFactory<CacheDbContext> caches) {
 
         BassFx.BASS_FX_BPM_BeatDecodeGet(handle, 0, 60, BASSFXBpm.BASS_FX_BPM_DEFAULT, callback, IntPtr.Zero);
         GC.KeepAlive(callback);      // BASS holds a pointer to it that the collector cannot see
-        BassFx.BASS_FX_BPM_Free(handle);
+        // BeatFree, not BPM_Free, which leaves the beat detector on the channel: it then calls the callback
+        // from whatever decodes the channel next, and once that has been collected the process dies.
+        BassFx.BASS_FX_BPM_BeatFree(handle);
         if(fromHandle == -1) Bass.BASS_StreamFree(handle);
 
         return downbeatAt;
