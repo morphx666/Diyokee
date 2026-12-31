@@ -83,8 +83,6 @@ public sealed class Deck : IDisposable {
     private double playbackPosition = 0;
     internal double[] Peaks { get; private set; } = [];
     internal double MaxPeak { get; private set; } = 1.0;
-    private double beatsPerSecond;
-    private double secondsPerBeat;
     internal double SecondsToPosX { get; private set; } = 0.0;
     private double currentTempoValue;
     private double tempoRange;
@@ -665,8 +663,6 @@ public sealed class Deck : IDisposable {
                                                                                  | BASSMode.BASS_POS_FLUSH));
     }
 
-    public bool InBeat { get; private set; } = false;
-
     public int InBeatIndex { get; private set; } = 1;
 
     public int WaveformBarWidth { get; set; }
@@ -733,8 +729,8 @@ public sealed class Deck : IDisposable {
         tailSplitters.ForEach(h => BassMix.BASS_Mixer_ChannelPause(h));
     }
 
-    // Waits for the other deck to reach a beat of the same index, then drops in on it. Whatever ends
-    // the wait early moves the counter on, and that is how the waiting task finds out.
+    // Waits for the other deck to reach the place in the bar this one is parked at, then drops in on
+    // it. Whatever ends the wait early moves the counter on, and that is how the waiting task finds out.
     private int syncWait;
 
     private void StartSynced() {
@@ -752,14 +748,62 @@ public sealed class Deck : IDisposable {
                     AbandonSync();
                     return;
                 }
-                if(!Other.InBeat || Other.InBeatIndex != InBeatIndex) continue;
 
-                SeekSeconds(PositionSeconds + secondsPerBeat / 10);
-                PlayOutputs();
+                bool started = false;
+                WithMixersHeld(() => started = Volatile.Read(ref syncWait) == wait && DropIn(Other));
+                if(!started) continue;
+
                 SetState(DeckStates.Playing);
                 return;
             }
         });
+    }
+
+    // Starts this deck in time with the other one, if its moment has come. It comes just before the
+    // two would meet, and the deck starts as much earlier in its track, so its first beat is whole.
+    private bool DropIn(Deck other) {
+        BeatGrid g = grid;
+        double from = PositionSeconds, start = from;
+        if(other.HasBeats) {
+            double theirs = other.MixedSeconds + other.StretchLead;
+            double mine = g.BarPhaseAt(from);
+
+            // In a loop that never comes to this place in the bar, the same place in any beat will do.
+            // In one too short even for that there is nothing to wait for.
+            double bar = BeatGrid.BeatsPerBar;
+            Loop loop = other.Loop;
+            if(loop.Enabled && theirs >= loop.Start && theirs < loop.End) {
+                if(double.IsNaN(other.grid.NearestBarPhase(theirs, mine, loop.Start, loop.End))) bar = 1;
+                if(bar == 1 && double.IsNaN(other.grid.NearestBarPhase(theirs, mine, loop.Start, loop.End, true))) bar = 0;
+            }
+
+            double early = bar == 0 ? 0 : Math.IEEERemainder(mine - other.grid.BarPhaseAt(theirs), bar);
+            double seconds = early * other.HeardBeatSeconds();
+            if(seconds is > LeadIn or < -LeadIn) return false;
+
+            // Too near the start of the track to begin any earlier: wait for the beat itself.
+            start = g.Advance(from, -early) - StretchLead;
+            if(start < 0 && early > 0) return false;
+        }
+        SeekSeconds(start);
+        PlayOutputs();
+        return true;
+    }
+
+    // How far from its moment a jump or a synced start may be made, in seconds. It is made exactly in
+    // time wherever in this it falls; it has only to be longer than the timer that watches for it.
+    private const double LeadIn = 0.03;
+
+    // Runs `move` with nothing being mixed, so that where the decks are cannot change between reading
+    // it and seeking: a block that got in there would put the deck out by its length.
+    private static void WithMixersHeld(Action move) {
+        List<int> mixers = [.. Program.BassMixHandles.Select(m => m.Handle)];
+        mixers.ForEach(m => Bass.BASS_ChannelLock(m, true));
+        try {
+            move();
+        } finally {
+            mixers.ForEach(m => Bass.BASS_ChannelLock(m, false));
+        }
     }
 
     private void AbandonSync() {
@@ -835,6 +879,8 @@ public sealed class Deck : IDisposable {
     // until an anchor says the track drifts.
     private double warpFactor = 1.0;
 
+    private float TempoPercent => (float)(((1.0 + ReScaleTempoFader()) * warpFactor - 1.0) * 100.0);
+
     private void ApplyTempo() {
         if(masterSplitterHandle == 0) return;
 
@@ -842,9 +888,7 @@ public sealed class Deck : IDisposable {
         // they compose rather than add: pulling the fader on a warped track still gives the same
         // proportional change it would on any other.
         lock(controls) {
-            double rate = (1.0 + ReScaleTempoFader()) * warpFactor;
-            double tempo = (rate - 1.0) * 100.0;
-            Bass.BASS_ChannelSetAttribute(tempoHandle, BASSAttribute.BASS_ATTRIB_TEMPO, (float)tempo);
+            Bass.BASS_ChannelSetAttribute(tempoHandle, BASSAttribute.BASS_ATTRIB_TEMPO, TempoPercent);
         }
         if(Program.Settings.Playback.SyncPlayersBpm) {
             // FIXME: Implement necessary checks to avoid infinite recursion
@@ -858,6 +902,58 @@ public sealed class Deck : IDisposable {
         double factor = (1.0 - Other.AdjustedBPM / File.BPM) * 1.0 / Math.Abs(tempoRange);
         SetTempo(factor + 0.5);
     }
+
+    // The SYNC button. Takes on the other deck's tempo, unless told not to, and makes the shortest
+    // jump that puts this deck's beat 1 on the other's. With either deck stopped there is nothing
+    // to line up with, so it goes to the start of the bar it is in.
+    public void SyncToOther(bool matchBpm) {
+        if(File == null || IsScratching) return;
+
+        if(matchBpm) {
+            SyncBpmToOther();
+            // A nudge still held goes back to this tempo when it is let go, not to the old one.
+            currentTempoValue = bendBaseTempo = TempoFader;
+        }
+        if(HasBeats) WithMixersHeld(LineUpWithOther);
+    }
+
+    private void LineUpWithOther() {
+        BeatGrid g = grid;
+        Deck? other = Other;
+        double here = MixedSeconds;
+        if(!IsPlaying || other is not { IsPlaying: true, HasBeats: true }) {
+            double start = g.BarStart(PositionSeconds);
+            if(!IsPlaying) movedTo = start;
+            SeekSeconds(start);
+            return;
+        }
+
+        // A playing loop is not left. One too short to hold the right beat of the bar gets the beats
+        // lined up, whichever they are.
+        double from = 0, to = LengthSeconds;
+        bool looping = Loop.Enabled && here >= Loop.Start && here < Loop.End;
+        if(looping) (from, to) = (Loop.Start, Loop.End);
+
+        double phase = other.grid.BarPhaseAt(other.MixedSeconds + other.StretchLead);
+        double target = g.NearestBarPhase(here, phase, from, to);
+        if(double.IsNaN(target) && looping) target = g.NearestBarPhase(here, phase, from, to, true);
+        if(!double.IsNaN(target)) SeekSeconds(target - StretchLead);
+    }
+
+    // The track position going into the mixer now, which is where a seek comes in. PositionSeconds is
+    // the one being heard, and that is older by whatever the sound card holds: 40 ms on an ordinary one.
+    private double MixedSeconds {
+        get {
+            if(engine == null || masterSplitterHandle == 0) return 0;
+            long outBytes = BassMix.BASS_Mixer_ChannelGetPositionEx(masterSplitterHandle, BASSMode.BASS_POS_BYTE, 0);
+            return outBytes < 0 ? PositionSeconds : engine.SourceSecondsAtOutputFrame(outBytes / engine.BytesPerFrame);
+        }
+    }
+
+    // How far ahead of its reported position a track sounds while the tempo stream is stretching it, in
+    // seconds. The stream picks each piece from up to 28 ms further on, wherever it joins best. These are
+    // averages measured on music, and alike from track to track; at its own tempo a track is not touched.
+    private double StretchLead => TempoPercent switch { 0 => 0, < 0 => 0.012, _ => 0.006 };
 
     public void SyncKeyToOther() { // FIXME: This needs to accept a list of other players if we ever want to support more than 2 players
         if(File == null || Other?.File == null || File.Key == string.Empty || Other.File.Key == string.Empty) return;
@@ -1721,8 +1817,6 @@ public sealed class Deck : IDisposable {
         Peaks = peaks;
 
         WaveformWidth = Peaks.Length * WaveformBarWidth;
-        beatsPerSecond = File!.BPM / 60.0;
-        secondsPerBeat = 1.0 / beatsPerSecond;
         SecondsToPosX = 1.0 / (File.Duration == 0 ? 1 : File.Duration) * WaveformWidth;
 
         BuildBeatGrid();
@@ -1831,7 +1925,11 @@ public sealed class Deck : IDisposable {
 
     private void JogWheelNudge(int direction) {
         if(File == null) return;
-        double here = PositionSeconds;
+        WithMixersHeld(() => JogBy(direction));
+    }
+
+    private void JogBy(int direction) {
+        double here = IsPlaying ? MixedSeconds : PositionSeconds;
         double target = here + direction * (0.05 * 60.0 / Math.Max(1.0, grid.TempoAt(here)));
         if(target > LengthSeconds) return;
         if(target < 0) target = 0;
@@ -1899,10 +1997,9 @@ public sealed class Deck : IDisposable {
         Program.Settings.Playback.EqProfile = eqProfile.Name;
     }
 
-    // Jumps by jumpSize beats, quantised to a beat so it lands in time. The wait for that beat is
-    // now bounded: it used to spin at 1ms until InBeat became true, and on a paused deck it never
-    // did, so the buttons did nothing and every click leaked another loop. One beat is the longest
-    // it can ever be worth waiting.
+    // Jumps by jumpSize beats. A playing deck does it as a beat is about to begin, so that the beat is
+    // heard whole. The jump is of exactly that many beats whenever it is made, which is what keeps
+    // the deck in time.
     private bool jumpPending;
 
     public void JumpForward() {
@@ -1925,7 +2022,7 @@ public sealed class Deck : IDisposable {
         Task.Run(async () => {
             try {
                 long deadline = Environment.TickCount64 + (long)(60000.0 / Math.Max(1.0, grid.TempoAt(PositionSeconds))) + 50;
-                while(!InBeat && Environment.TickCount64 < deadline) await Task.Delay(1);
+                while(HasBeats && !BeatIsNear() && Environment.TickCount64 < deadline) await Task.Delay(1);
 
                 Jump(direction);
                 Raise(Changed);
@@ -1935,14 +2032,24 @@ public sealed class Deck : IDisposable {
         });
     }
 
-    private void Jump(int direction) {
-        // The nudge stays a fraction of the LOCAL beat: it is there to push the landing just past
-        // the beat boundary, so it has to scale with whatever the tempo is here.
-        double here = PositionSeconds;
-        double nudge = 60.0 / Math.Max(1.0, grid.TempoAt(here)) / 10.0;
-        double offset = grid.Advance(here, direction * jumpSize) + nudge;
+    private bool BeatIsNear() {
+        BeatGrid g = grid;
+        double here = MixedSeconds;
+        int next = g.IndexAtOrBefore(here) + 1;
+        return next < g.Beats.Count && g.Beats[next].Seconds - here < LeadIn;
+    }
+
+    private void Jump(int direction) => WithMixersHeld(() => JumpBy(direction * jumpSize));
+
+    private void JumpBy(double beats) {
+        BeatGrid g = grid;
+        double offset = g.Advance(IsPlaying ? MixedSeconds : PositionSeconds, beats);
         if(offset > LengthSeconds) return;
-        if(offset < 0) offset = 0;
+        if(offset < 0) {
+            // As far back as there is track, which for a playing deck is the first place in time.
+            offset = IsPlaying ? g.NearestBarPhase(0, g.BarPhaseAt(offset), 0, LengthSeconds) : 0;
+            if(double.IsNaN(offset)) offset = 0;
+        }
 
         movedTo = offset;
         SeekSeconds(offset);
@@ -2096,7 +2203,6 @@ public sealed class Deck : IDisposable {
     // Disabling it would disable the playback sync and the beat monitor
     // TODO: Can we use the BASS channel syncs to do this more efficiently? !IMPORTANT
     private async Task MonitorBeats() {
-        double threshold = 0.01;
         int interval = 0;
         while(!disposed) {
             await Task.Delay(1);
@@ -2104,29 +2210,20 @@ public sealed class Deck : IDisposable {
             if(masterSplitterHandle == 0) continue;
 
             // Deliberately not behind a "is it playing" check. Position and beat state have to
-            // follow a seek on a PAUSED deck too: the readout froze, and DoJump waits for InBeat,
-            // which meant the jump buttons did nothing at all until the deck was running.
+            // follow a seek on a PAUSED deck too: the readout froze
+            // until the deck was running.
             playbackPosition = PositionSeconds;
 
-            InBeat = false;
             if(File != null) {
                 BeatGrid g = grid;                                        // published by assignment
                 int at = g.IndexAtOrBefore(playbackPosition);
 
                 // Which half of the bar the playhead is inside, derived from where it is rather
                 // than latched the last time a beat happened to be hit. The old version only
-                // updated within `threshold` of a marker, and a scratch flies straight past that
+                // updated within 10 ms of a marker, and a scratch flies straight past that
                 // window - so the VU sat on a stale colour, or flickered on a reverse pass. This
                 // asks a question that has an answer at any speed and in either direction.
                 if(at >= 0) InBeatIndex = (at + g.DownbeatIndex) % 2 + 1;
-
-                // The narrow "we are on a beat right now" flag DoJump and StartSynced wait on.
-                // Same meaning and same window as before, but the nearest beat is either the one
-                // at or before the playhead or the one after it, so two comparisons answer it -
-                // where this used to scan all ~770 markers of a six-minute track, per deck, every
-                // millisecond.
-                InBeat = (at >= 0 && playbackPosition - g.Beats[at].Seconds < threshold)
-                         || (at + 1 < g.Beats.Count && g.Beats[at + 1].Seconds - playbackPosition < threshold);
             }
 
             if(++interval > 30) {

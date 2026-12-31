@@ -324,6 +324,9 @@ public sealed partial class Mixer {
                     deck.SyncBpmToOther();
                     return;
                 }
+                case "Sync":
+                    Pressed(() => deck.SyncToOther(snap));
+                    return;
                 case "FxReverb":
                     if(velocity > 0) deck.ToggleFx(FxUnits.Reverb);
                     return;

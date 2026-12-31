@@ -102,6 +102,7 @@ namespace Diyokee {
             [Group("Transport", "Snap to beat")] public MidiMapping SnapToBeatMarker { get; set; } = new();
             [Group("Transport", "Load selected track")] public MidiMapping LoadSelectedFile { get; set; } = new();
             [Group("Tempo", "Sync BPM")] public MidiMapping BpmMatch { get; set; } = new();
+            [Group("Tempo", "Sync BPM and downbeat")] public MidiMapping Sync { get; set; } = new();
             [Group("Mixer", "Volume")] public MidiMapping Volume { get; set; } = new();
             [Group("Tempo", "Tempo fader")] public MidiMapping Tempo { get; set; } = new();
             [Group("Mixer", "EQ high")] public MidiMapping EqHi { get; set; } = new();

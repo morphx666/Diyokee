@@ -548,6 +548,43 @@ public sealed class BeatGrid {
         return seconds - beats[at].Seconds <= beats[at + 1].Seconds - seconds ? at : at + 1;
     }
 
+    // Where in its bar a position is, in beats: 0 is the downbeat, 2.5 halfway through the third beat.
+    public double BarPhaseAt(double seconds) {
+        if(beats.Length == 0) return 0;
+
+        int at = IndexAtOrBefore(seconds);
+        double phase = at < 0
+            ? beats[0].IndexInBar - (beats[0].Seconds - seconds) * TempoAt(seconds) / 60.0
+            : beats[at].IndexInBar + (seconds - beats[at].Seconds) / LengthOfBeat(at);
+        return (phase % BeatsPerBar + BeatsPerBar) % BeatsPerBar;
+    }
+
+    // The closest position to `seconds`, from `from` up to but not including `to`, that is at `phase`
+    // of its bar - or, with anyBeat, only as far into its beat. NaN if there is none.
+    public double NearestBarPhase(double seconds, double phase, double from, double to, bool anyBeat = false) {
+        int beat = (int)Math.Floor(phase);
+        double nearest = double.NaN;
+        for(int i = 0; i < beats.Length; i++) {
+            if(!anyBeat && beats[i].IndexInBar != beat % BeatsPerBar) continue;
+
+            double at = beats[i].Seconds + (phase - beat) * LengthOfBeat(i);
+            if(at < from || at >= to) continue;
+            if(double.IsNaN(nearest) || Math.Abs(at - seconds) < Math.Abs(nearest - seconds)) nearest = at;
+        }
+        return nearest;
+    }
+
+    // The downbeat of the bar a position is in, or the first one there is if it is before them all.
+    public double BarStart(double seconds) {
+        if(beats.Length == 0) return seconds;
+        // A seek lands on a whole sample, which can be a hair before the downbeat it was sent to.
+        for(int i = IndexAtOrBefore(seconds + 0.001); i >= 0; i--) if(beats[i].IsDownbeat) return beats[i].Seconds;
+        return beats[DownbeatIndex].Seconds;
+    }
+
+    private double LengthOfBeat(int index)
+        => index + 1 < beats.Length ? beats[index + 1].Seconds - beats[index].Seconds : 60.0 / TempoAt(beats[index].Seconds);
+
     public double NearestBeat(double seconds) {
         int i = NearestBeatIndex(seconds);
         return i < 0 ? seconds : beats[i].Seconds;

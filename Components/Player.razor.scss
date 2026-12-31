@@ -268,11 +268,14 @@
             height: 100%;
             margin-left: auto;
 
-            span {
-                display: inline-block;
+            .sync {
                 width: 100%;
                 background-color: var(--secondary);
                 text-align: center;
+
+                &:active {
+                    background-color: var(--panel-background-color-dark);
+                }
             }
 
             .sync-buttons {

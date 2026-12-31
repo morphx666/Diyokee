@@ -640,7 +640,7 @@ public sealed class ScratchEngine : IDisposable {
         // Never hand back less than was asked for. A mixer source that gets a short read reports
         // BASS_ACTIVE_STALLED, and MonitorPlayback treats anything but PLAYING as the end of the
         // track: it stops the deck, rebuilds the chain and jumps to the end of the file. It also
-        // stops MonitorBeats dead, which is what drives InBeat and therefore sync playback. A few
+        // stops MonitorBeats dead, which is what drives the position and the levels on screen. A few
         // milliseconds of silence is an enormously smaller thing than any of that.
         //
         // The playhead stays where it is, so the padding is a zero-slope run and the position map

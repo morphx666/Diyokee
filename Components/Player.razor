@@ -103,7 +103,7 @@
             <div class="button-3d icon" @onmouseup="HandleSyncBPMToOtherPlayer"><i class='fa-solid fa-music'></i><i class="fa-solid fa-arrow-left small-arrow"></i><span>@(Deck.Other?.Settings.Name ?? "")</span></div>
             <div class="button-3d icon" @onmouseup="HandleSyncKeyToOtherPlayer"><i class='fa-solid fa-key'></i><i class="fa-solid fa-arrow-left small-arrow"></i><span>@(Deck.Other?.Settings.Name ?? "")</span></div>
             <div class="sync-adjust">
-                <span>SYNC</span>
+                <div class="button-3d sync" title="Match the other deck's BPM and downbeat (hold SHIFT to keep this BPM)" @onmouseup="HandleSync">SYNC</div>
                 <div class="sync-buttons">
                     <div class="button-3d" @onmousedown="SlowDown" @onmouseup="ResetTempo"><i class="fa-solid fa-left-long"></i></div>
                     <div class="button-3d" @onmousedown="SpeedUp" @onmouseup="ResetTempo"><i class="fa-solid fa-right-long"></i></div>
@@ -285,6 +285,10 @@
 
     private void HandleSyncBPMToOtherPlayer(MouseEventArgs e) {
         if(e.Button == 0) Deck.SyncBpmToOther();
+    }
+
+    private void HandleSync(MouseEventArgs e) {
+        if(e.Button == 0) Deck.SyncToOther(Snap);
     }
 
     private void HandleSyncKeyToOtherPlayer(MouseEventArgs e) {

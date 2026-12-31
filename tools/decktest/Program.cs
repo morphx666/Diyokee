@@ -29,7 +29,9 @@ using PlayerSettings = Diyokee.Settings.PlayerSettings;
 // It plays into BASS's "no sound" device, which consumes audio in real time and makes none, so it
 // is silent and takes about as long as the playing it checks. The groups that do not depend on each
 // other therefore run at the same time, each part in a process of its own; to run one alone, name it:
-// first, second, mixer, sharing, midi.
+// first, second, sync, start, jump, mixer, sharing, midi. sync, start and jump record what is heard;
+// followed by "real" they do it on the real sound card, muted. Run them so after changing how decks are
+// lined up.
 //
 // Positions are checked against the clock with a tolerance, because that is what a deck is played
 // by; the frame-exact checks on the engine itself are in tools/enginetest.
@@ -82,13 +84,14 @@ internal static class DeckTest {
         return deck;
     }
 
-    static readonly string[] Parts = ["first", "second", "mixer", "sharing", "midi"];
-    static string part = "";
+    static readonly string[] Parts = ["first", "second", "sync", "start", "jump", "mixer", "sharing", "midi"];
+    static string part = "", filePrefix = "";
 
     static int Main(string[] args) {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
         if(args.Length == 0) return RunAll();
         part = args[0];
+        filePrefix = string.Join("-", args);
         if(!Parts.Contains(part)) {
             Console.WriteLine($"There is no part called {part}: {string.Join(", ", Parts)}");
             return 2;
@@ -102,7 +105,12 @@ internal static class DeckTest {
 
         Bass.BASS_Init(0, Rate, BASSInit.BASS_DEVICE_DEFAULT, IntPtr.Zero);
         BassFx.BASS_FX_GetVersion();
+        if(args.Contains("real")) {
+            BASS_DEVICEINFO real = Bass.BASS_GetDeviceInfos().First(d => d.IsDefault && d.IsEnabled && d.name != "Default");
+            App.Settings.Audio.MainOutputDevice = [new(real.name, AudioDevice.DeviceSpeakers.FrontStereo)];
+        }
         App.ReconcileAudioDevices();
+        if(args.Contains("real")) Bass.BASS_ChannelSetAttribute(App.BassMixHandles[0].Handle, BASSAttribute.BASS_ATTRIB_VOL, 0);
         if(App.BassMixHandles.Count != 1) {
             Console.WriteLine("The silent output could not be opened, so nothing here can run.");
             return 2;
@@ -114,6 +122,7 @@ internal static class DeckTest {
 
         if(part == "first") FirstDeckChecks(track, other);
         if(part == "second") SecondDeckChecks(track, other, brief);
+        if(part is "sync" or "start" or "jump") HeardChecks();
         if(part == "mixer") MixerChecks(track, other);
         if(part == "midi") MidiProfileChecks(track, other);
         if(part == "sharing") {
@@ -350,14 +359,17 @@ internal static class DeckTest {
         using(Deck deck = Loaded(track)) {
             if(deck.LoopJumpLock) deck.ToggleLoopJumpSync();
             deck.SetJumpSize(4, true);
-            double nudge = Beat / 10;
             deck.JumpForward();
             Thread.Sleep(50);
-            Near("a jump of 4 beats on a stopped deck", deck.PositionSeconds, Downbeat + 4 * Beat + nudge, 0.02);
+            Near("a jump of 4 beats on a stopped deck", deck.PositionSeconds, Downbeat + 4 * Beat, 0.001);
+            for(int i = 0; i < 4; i++) deck.JumpForward();
+            Thread.Sleep(50);
+            Near("and four more, with nothing added on the way", deck.PositionSeconds, Downbeat + 20 * Beat, 0.001);
+            for(int i = 0; i < 4; i++) deck.JumpBackward();
             deck.JumpBackward();
             deck.JumpBackward();
             Thread.Sleep(50);
-            Near("back twice stops at the start of the track", deck.PositionSeconds, 0, nudge + 0.02);
+            Near("back twice stops at the start of the track", deck.PositionSeconds, 0, 0.02);
 
             deck.SeekSeconds(Downbeat + 8 * Beat);
             Thread.Sleep(50);
@@ -454,35 +466,104 @@ internal static class DeckTest {
             Check("otherwise it waits", b.State == DeckStates.WaitingForSync && !b.IsPlaying);
             Check("and starts within a bar", Until(() => b.IsPlaying, 2500));
             Thread.Sleep(600);
-            double phase = (a.PositionSeconds - b.PositionSeconds) / Beat;
-            double off = Math.Abs(phase - Math.Round(phase)) * Beat;
-            Check("close to the other deck's beat", off < 0.12, $"{off * 1000:0} ms off");
+            double phase = (a.PositionSeconds - b.PositionSeconds) / (4 * Beat);
+            double off = Math.Abs(phase - Math.Round(phase)) * 4 * Beat;
+            Check("on the other deck's beat, and the same one of the bar", off < 0.012, $"{off * 1000:0} ms off");
             b.Stop(false);
 
-            // Beat 1 of the other deck comes round once a second, so there is time to change one's mind.
+            // Beat 1 of the other deck comes round every two seconds, so there is time to change one's mind.
             void Wait() {
                 b.SeekSeconds(Downbeat);
-                Until(() => a.InBeat && a.InBeatIndex == b.InBeatIndex);
-                Until(() => !a.InBeat);
-                Thread.Sleep(20);
+                Until(() => (a.PositionSeconds - Downbeat) % (4 * Beat) is > 0.1 and < 0.3);
                 b.Play(true);
             }
             Wait();
             b.Play(true);
-            Thread.Sleep(1300);
+            Thread.Sleep(2200);
             Check("a second press calls it off", b.State == DeckStates.Stopped);
             Wait();
             b.Stop(false);
-            Thread.Sleep(1300);
+            Thread.Sleep(2200);
             Check("so does stop", b.State == DeckStates.Stopped);
             Wait();
             b.Load(track);
-            Thread.Sleep(1300);
+            Thread.Sleep(2200);
             Check("and so does loading another track", b.State == DeckStates.Stopped);
             Until(() => b.HasBeats);
+
+            // A loop of the third beat never comes to beat 1, and one of a quarter beat to no beat at all.
+            foreach(double size in new[] { 1, 0.25 }) {
+                a.SeekSeconds(Downbeat + 10 * Beat);
+                Thread.Sleep(50);
+                a.SetLoopSize(size, true);
+                a.ToggleLoop(true);
+                b.SeekSeconds(Downbeat);
+                Thread.Sleep(50);
+                b.Play(true);
+                Check($"a loop of {size} beats does not keep it waiting", Until(() => b.IsPlaying, 1000));
+                b.Stop(false);
+                a.ToggleLoop(true);
+            }
+            a.SetLoopSize(8, true);
+
             Wait();
             a.Stop(false);
             Check("with nothing left to wait for it gives up", Until(() => b.State == DeckStates.Stopped, 500));
+        }
+
+        Console.WriteLine("[7b] The SYNC button");
+        using(Deck a = Loaded(track))
+        using(Deck b = Loaded(other, 1)) {
+            b.Other = a;
+            double BarsApart() {
+                double apart = (a.PositionSeconds - b.PositionSeconds) / (4 * Beat);
+                return (apart - Math.Round(apart)) * 4 * Beat;
+            }
+
+            b.SeekSeconds(Downbeat + 6.3 * Beat);
+            Thread.Sleep(50);
+            b.SyncToOther(true);
+            Thread.Sleep(50);
+            Near("a stopped deck goes to the start of its bar", b.PositionSeconds, Downbeat + 4 * Beat, 0.001);
+            b.SyncToOther(true);
+            Thread.Sleep(50);
+            Near("and stays there when it is pressed again", b.PositionSeconds, Downbeat + 4 * Beat, 0.001);
+
+            a.SetTempo(0.3);
+            a.Play(false);
+            b.Play(false);
+            foreach(double beats in new[] { 1.7, 2.9, 0.4 }) {
+                b.SeekSeconds(a.PositionSeconds + beats * Beat);
+                Thread.Sleep(400);
+                double before = b.PositionSeconds;
+                b.SyncToOther(true);
+                double jump = Math.Abs(b.PositionSeconds - before);
+                Thread.Sleep(500);
+                double off = BarsApart();
+                Check($"{beats} beats out, the downbeats line up", Math.Abs(off) < 0.012, $"{off * 1000:0.0} ms off");
+                Check("by a jump of two beats at most", jump <= 2 * Beat + 0.1, $"{jump:0.000}");
+            }
+            Near("and the tempo is the other deck's", b.AdjustedBPM, a.AdjustedBPM, 0.01);
+
+            b.SetTempo(0.6);
+            b.SyncToOther(false);
+            Check("which it leaves alone when told to", b.TempoFader == 0.6);
+
+            b.SlowDown();
+            b.SyncToOther(true);
+            b.ResetTempo();
+            Near("letting go of a nudge keeps the tempo it was given", b.AdjustedBPM, a.AdjustedBPM, 0.01);
+
+            b.SetLoopSize(2, true);
+            b.ToggleLoop(true);
+            Thread.Sleep(100);
+            bool inside = true;
+            for(int i = 0; i < 8; i++) {
+                b.SyncToOther(true);
+                Thread.Sleep(170);
+                inside &= b.PositionSeconds > b.Loop.Start - 0.02 && b.PositionSeconds < b.Loop.End + 0.02;
+            }
+            Check("a playing loop is not left", inside);
         }
 
         // ------------------------------------------------------------------ 8
@@ -612,6 +693,105 @@ internal static class DeckTest {
     }
 
     static readonly object mouse = new();
+
+    // Two decks clicking on the beat, one on the left and one on the right, recorded as they leave the
+    // mixer. Where a deck says it is does not settle this: it leaves out both the sound card's delay and
+    // what the tempo stream does. "real" uses the sound card, muted, which the silent device cannot
+    // stand in for: it has no delay.
+    static void HeardChecks() {
+        Console.WriteLine($"[{part}] What is heard after a {part}");
+        int mix = App.BassMixHandles[0].Handle;
+        BASS_CHANNELINFO info = Bass.BASS_ChannelGetInfo(mix);
+        bool isFloat = info.flags.HasFlag(BASSFlag.BASS_SAMPLE_FLOAT) || Bass.BASS_GetConfig(BASSConfig.BASS_CONFIG_FLOATDSP) != 0;
+        List<float> left = [], right = [];
+        DSPPROC tap = (_, _, buffer, length, _) => {
+            int n = length / (isFloat ? 4 : 2);
+            float[] x = new float[n];
+            if(isFloat) System.Runtime.InteropServices.Marshal.Copy(buffer, x, 0, n);
+            else {
+                short[] s = new short[n];
+                System.Runtime.InteropServices.Marshal.Copy(buffer, s, 0, n);
+                for(int i = 0; i < n; i++) x[i] = s[i] / 32768f;
+            }
+            lock(left) for(int i = 0; i + 1 < n; i += info.chans) { left.Add(x[i]); right.Add(x[i + 1]); }
+        };
+        Bass.BASS_ChannelSetDSP(mix, tap, IntPtr.Zero, -1000);
+
+        // Where the clicks begin, in seconds.
+        static List<double> Clicks(float[] x) {
+            List<double> at = [];
+            float peak = x.Max(Math.Abs);
+            for(int i = 0; i < x.Length; i++) {
+                if(Math.Abs(x[i]) < peak * 0.35) continue;
+                at.Add((double)i / Rate);
+                i += Rate / 5;
+            }
+            return at;
+        }
+
+        foreach(var (aBpm, bBpm, fader) in new[] { (120.0, 120.0, 0.5), (120.0, 120.0, 0.3), (126.0, 122.0, 0.5), (122.0, 126.0, 0.5), (122.0, 126.0, 0.7) }) {
+            using Deck a = Loaded(MakeClicks("left", 40, aBpm, 0)), b = Loaded(MakeClicks("right", 40, bBpm, 1), 1);
+            b.Other = a;
+            a.SetTempo(fader);
+            a.Play(false);
+            Thread.Sleep(300);
+            b.Play(false);
+            Thread.Sleep(400);
+            b.SyncToOther(true);
+
+            // How late B is heard, in ms.
+            double Late() {
+                Thread.Sleep(200);
+                lock(left) { left.Clear(); right.Clear(); }
+                Thread.Sleep(1300);
+                float[] l, r;
+                lock(left) { l = [.. left]; r = [.. right]; }
+                List<double> theirs = Clicks(l);
+                double[] each = [.. Clicks(r).Select(t => (t - theirs.MinBy(u => Math.Abs(u - t))) * 1000).Order()];
+                return each[each.Length / 2];
+            }
+
+            List<double> late = [];
+            for(int round = 0; round < 3; round++) {
+                switch(part) {
+                    case "sync":
+                        b.SyncToOther(true);
+                        break;
+                    case "start":
+                        b.Stop(false);
+                        b.SeekSeconds(Downbeat + 240 / bBpm);
+                        Thread.Sleep(100);
+                        b.Play(true);
+                        Until(() => b.IsPlaying);
+                        break;
+                    case "jump":
+                        b.SetJumpSize(4, true);
+                        if(round == 1) b.JumpBackward(); else b.JumpForward();
+                        Thread.Sleep(600);
+                        break;
+                }
+                late.Add(Late());
+            }
+            Check($"{bBpm} BPM on {aBpm}, its fader at {fader}: heard together", late.All(ms => Math.Abs(ms) < 6), $"{string.Join(", ", late.Select(ms => ms.ToString("0.0")))} ms late");
+
+            if(part == "jump" && fader == 0.5 && aBpm == bBpm) {
+                double before = Late();
+                b.JogWheelForward();
+                Near("a jog button moves a playing deck a twentieth of a beat, in ms", before - Late(), 50 * Beat, 3);
+            }
+        }
+        GC.KeepAlive(tap);
+    }
+
+    // A click on every beat, on one channel only.
+    static DFile MakeClicks(string name, int seconds, double bpm, int channel) {
+        DFile file = MakeTrack(name, seconds, (t, c) => {
+            double since = (t - Downbeat + 60 / bpm) % (60 / bpm);
+            return c == channel ? 0.8 * Math.Cos(2 * Math.PI * 1000 * since) * Math.Exp(-since * 200) : 0;
+        });
+        file.BPM = (float)bpm;
+        return file;
+    }
 
     // A page as the mixer sees one.
     sealed class FakePage(string computer = "192.168.250.7", long turn = 1) : IConsolePage {
@@ -1222,7 +1402,17 @@ internal static class DeckTest {
         Send(0xB0, 0, 127);
         Check("FLX4: the tempo fader is not reversed", top == 1 && a.TempoFader == 0, $"{top}, {a.TempoFader}");
 
+        // No profile has it yet, so it is put on a free note of deck B.
+        MidiControllerProfile.MidiMapping sync = profiles["DDJ-SB3"].Players.First(p => p.Index == 1).Sync;
+        (sync.EventType, sync.Channel, sync.Note) = (BASSMIDIEvent.MIDI_EVENT_NOTE, 1, 100);
         Use("DDJ-SB3");
+        b.SeekSeconds(Downbeat + 5 * Beat);
+        Thread.Sleep(50);
+        Send(0x91, 100, 127);
+        Thread.Sleep(50);
+        Near("SB3: a button mapped to Sync works", b.PositionSeconds, Downbeat + 4 * Beat, 0.001);
+        Send(0x91, 100, 0);
+
         Send(0xB0, 0, 90);         // once: a second would stop what the first had started
         Thread.Sleep(50);
         Check("SB3: deck A's tempo fader leaves deck B alone", b.State == DeckStates.Stopped, $"{b.State}");
@@ -1330,12 +1520,16 @@ internal static class DeckTest {
         return largest;
     }
 
-    static DFile MakeTrack(string name, int seconds) {
-        string path = Path.Combine(AppContext.BaseDirectory, $"{part}-{name}.wav");
+    static DFile MakeTrack(string name, int seconds, Func<double, int, double>? sound = null) {
+        string path = Path.Combine(AppContext.BaseDirectory, $"{filePrefix}-{name}.wav");
         int frames = Rate * seconds;
         short[] pcm = new short[frames * 2];
         for(int i = 0; i < frames; i++) {
             double t = (double)i / Rate;
+            if(sound != null) {
+                for(int c = 0; c < 2; c++) pcm[i * 2 + c] = (short)(sound(t, c) * 32000);
+                continue;
+            }
             double sinceBeat = (t - Downbeat + Beat) % Beat;
             double v = 0.15 * Math.Sin(2 * Math.PI * 220 * t) + 0.6 * Math.Sin(2 * Math.PI * 60 * sinceBeat) * Math.Exp(-sinceBeat * 20);
             pcm[i * 2] = pcm[i * 2 + 1] = (short)(v * 32000);
