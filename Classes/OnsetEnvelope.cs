@@ -190,7 +190,7 @@ public static class OnsetEnvelope {
 
     // Direct form I. Q is 1/sqrt(2), so a pair of these makes a band with no ripple at the
     // crossover.
-    private struct Biquad {
+    internal struct Biquad {
         private double b0, b1, b2, a1, a2;
         private double x1, x2, y1, y2;
 

@@ -86,6 +86,10 @@ namespace Diyokee {
             // way; you cannot grid a track without seeing the bars.
             [JsonProperty("bar-lines-waveform")] public bool BarLinesWaveform { get; set; } = true;
             [JsonProperty("bar-lines-overview")] public bool BarLinesOverview { get; set; } = true;
+
+            // Each bar of the waveforms in the colour of what it is made of - lows, mids or highs -
+            // rather than all of them in the deck's. The colours are WaveformBands', whatever the theme.
+            [JsonProperty("color-by-frequency")] public bool ColorByFrequency { get; set; } = false;
             [JsonProperty("vu-mode")] public VuModes VuMode { get; set; } = VuModes.Both;
             [JsonProperty("privacy-mode")] public PrivacyModes PrivacyMode { get; set; } = PrivacyModes.Off;
             [JsonProperty("scratch")] public ScratchSettings Scratch { get; set; } = new();

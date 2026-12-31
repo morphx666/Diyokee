@@ -65,6 +65,7 @@
     private bool attached;
     private int sceneSignature;
     private double[]? sentPeaks;
+    private WaveformBands.Colors? sentColors;
     private Motion? sentMotion;
     private int motionInFlight;
 
@@ -232,6 +233,25 @@
         }
     }
 
+    // The bars' colours when they are coloured by frequency, or null for the deck's own: because that is
+    // off, or because this track's bands are still being measured. The same object until the track
+    // changes. Read on the deck's threads as well as this circuit's.
+    private sealed record Coloring(byte[] Bands, WaveformBands.Colors Colors);
+    private volatile Coloring? coloring;
+
+    // CssColor is the deck's, and so the theme's, which colouring by frequency leaves out altogether.
+    private string BaseColor => Program.Settings.Playback.ColorByFrequency ? WaveformBands.Neutral : CssColor;
+
+    private WaveformBands.Colors? BarColors() {
+        if(!Program.Settings.Playback.ColorByFrequency || Deck?.File?.Bands is not { Length: > 0 } bands) return null;
+
+        Coloring? current = coloring;
+        if(current == null || !ReferenceEquals(current.Bands, bands)) {
+            coloring = current = new(bands, new(bands));
+        }
+        return current.Colors;
+    }
+
     // Everything RenderWaveformFull draws from. A cue, a grid edit or a newly loaded track changes
     // it; playback does not.
     private int FullSignature() {
@@ -239,7 +259,8 @@
         h.Add(canvasWidth);
         h.Add(canvasHeight);
         h.Add(canvasRatio);
-        h.Add(CssColor);
+        h.Add(BaseColor);
+        h.Add(RuntimeHelpers.GetHashCode(BarColors()));
         h.Add(Warped);
         h.Add(ShowBarLines);
         h.Add(ShowGridDetail);
@@ -265,7 +286,7 @@
         h.Add(canvasWidth);
         h.Add(canvasHeight);
         h.Add(canvasRatio);
-        h.Add(CssColor);
+        h.Add(BaseColor);
         h.Add(ShowBarLines);
         h.Add(ShowGridDetail);
         h.Add(GridEditing);
@@ -320,6 +341,12 @@
                 _ = Send("setPeaks", target, normalised);
             }
 
+            WaveformBands.Colors? colors = BarColors();
+            if(!ReferenceEquals(colors, sentColors)) {
+                sentColors = colors;
+                _ = Send("setColors", target, colors?.Bytes);
+            }
+
             double tempoFactor = BpmAwareScale ? Deck.ReScaleTempoFader() + 1.0 : 1.0;
             int signature = SceneSignature(tempoFactor);
             if(signature != sceneSignature) {
@@ -350,7 +377,7 @@
         }
     }
 
-    private async Task Send(string method, ElementReference target, object payload) {
+    private async Task Send(string method, ElementReference target, object? payload) {
         try {
             await module!.InvokeVoidAsync(method, target, payload);
         } catch(Exception ex) when(ex is JSDisconnectedException or TaskCanceledException or JSException) {
@@ -414,8 +441,8 @@
 
         return new {
             ratio = canvasRatio,
-            color = CssColor,
-            loopColor = CssColor + "55",
+            color = BaseColor,
+            loopColor = BaseColor + "55",
             barWidth = (double)Deck.WaveformBarWidth,
             headPerSecond = Deck.WaveformBarWidth / DFile.TimeSlice,
             secondsToPosX = Deck.SecondsToPosX,
@@ -460,7 +487,9 @@
 
     [JSInvokable]
     public async Task OnResize() {
-        await ResizeCanvas();
+        // Measuring a canvas wipes it even when its size has not changed, and then nothing else asks for
+        // the render that repaints the overview: on a stopped deck it stayed blank after every Save.
+        if(!await ResizeCanvas() && Mode == Modes.Full) await InvokeAsync(StateHasChanged);
     }
 
     // Returns true when the canvas actually changed size, which means a render is now pending to
@@ -713,10 +742,12 @@
         await ctx.SetFillStyleAsync("#000");
         await ctx.FillRectAsync(0, 0, cw, ch);
 
-        await ctx.SetFillStyleAsync(CssColor);
+        await ctx.SetFillStyleAsync(BaseColor);
 
         double step = cw / Deck.Peaks.Length;
         double barWidth = step < 1 ? 1 : step - 1;
+        int barsPerPixel = Math.Max(1, (int)Math.Ceiling(1 / step));
+        WaveformBands.Colors? colors = BarColors();
         BeatGrid grid = Deck.Grid;
         bool straighten = Warped && grid.IsWarped;
 
@@ -749,6 +780,10 @@
                         int i = (int)(grid.FromGridTime(gridSeconds) / duration * Deck.Peaks.Length);
                         if(i < 0 || i >= Deck.Peaks.Length) continue;
 
+                        // A pixel covers several bars, and is coloured by all of them: the one bar its
+                        // height comes from may or may not have a kick in it, which made stripes.
+                        if(colors != null) await ctx.SetFillStyleAsync(colors.Between(i, i + barsPerPixel).ToString());
+
                         double y = ch2 - Deck.Peaks[i] / Deck.MaxPeak * ch2;
                         await ctx.FillRectAsync(x, y, 1, ch - y * 2);
                     }
@@ -761,6 +796,8 @@
                 int i = (int)(x / step);
                 if(i == lastI) continue;
                 lastI = i;
+
+                if(colors != null) await ctx.SetFillStyleAsync(colors.Between(i, i + barsPerPixel).ToString());
 
                 double y = ch2 - Deck.Peaks[i] / Deck.MaxPeak * ch2;
                 await ctx.FillRectAsync(x, y, barWidth, ch - y * 2);
@@ -834,7 +871,7 @@
                 await ctx.FillRectAsync(x, rate > 1.0 ? mid - height : mid, 1, Math.Max(1, height));
             }
 
-            await ctx.SetFillStyleAsync(CssColor);
+            await ctx.SetFillStyleAsync(BaseColor);
         }
 
         // Render Cue Points

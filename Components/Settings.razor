@@ -258,6 +258,12 @@
                     </div>
 
                     <div class="field">
+                        <label for="color-by-frequency">Color by frequency</label>
+                        <InputCheckbox id="color-by-frequency" @bind-value="settings.Playback.ColorByFrequency" />
+                        <span class="info">(red lows, green mids, blue highs, whatever the theme)</span>
+                    </div>
+
+                    <div class="field">
                         <label for="bar-lines-waveform">Measure lines on the playback waveform</label>
                         <InputCheckbox id="bar-lines-waveform" @bind-value="settings.Playback.BarLinesWaveform" />
                     </div>
@@ -967,14 +973,21 @@
     // Two clean beats per strip, as percentages of the height: a kick that decays away and a small
     // hat on the off-beat. The second deck starts half a beat in, the same offset its meter runs at.
     private const int PreviewBarsPerBeat = 13;
-    private static readonly double[][] PreviewPeaks = [MakePeaks(0), MakePeaks(PreviewBarsPerBeat / 2)];
+    private readonly record struct PreviewBar(double Height, double Kick, double Hat);
 
-    private static double[] MakePeaks(int offset) {
+    private static readonly PreviewBar[][] PreviewBars = [MakeBars(0), MakeBars(PreviewBarsPerBeat / 2)];
+
+    // The bar's own colour when the waveforms are coloured by frequency: the kick is the lows, the hat
+    // the highs, and what is always there the mids. Otherwise it inherits the deck's.
+    private string PreviewColor(PreviewBar bar) => !settings.Playback.ColorByFrequency ? ""
+        : $"color: {WaveformBands.Mix([bar.Kick / 40, 0.4, bar.Hat / 24])}";
+
+    private static PreviewBar[] MakeBars(int offset) {
         return [.. Enumerable.Range(offset, 2 * PreviewBarsPerBeat).Select(i => {
             int j = i % PreviewBarsPerBeat;
             double kick = 82 * Math.Exp(-j / 2.2);
             double hat = 24 * Math.Exp(-Math.Pow(j - PreviewBarsPerBeat / 2.0, 2) / 0.8);
-            return 10 + kick + hat;
+            return new PreviewBar(10 + kick + hat, kick, hat);
         })];
     }
 
@@ -999,9 +1012,9 @@
 
                 <div class="deck-body @(player.ReverseControls ? "reverse" : "")">
                     <div class="deck-wave" style="color: @player.Color">
-                        @foreach (double peak in PreviewPeaks[index % PreviewPeaks.Length])
+                        @foreach (PreviewBar bar in PreviewBars[index % PreviewBars.Length])
                         {
-                            <span style="height: @(peak.ToString("0.#", CultureInfo.InvariantCulture))%"></span>
+                            <span style="height: @(bar.Height.ToString("0.#", CultureInfo.InvariantCulture))%; @PreviewColor(bar)"></span>
                         }
                     </div>
                     <VuMeter Source="settings" @ref="meters[index]" />

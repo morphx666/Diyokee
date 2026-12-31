@@ -1005,6 +1005,7 @@ public sealed class Deck : IDisposable {
 
     // The same track again, from a copy that may carry edits made since.
     public void Reload(DFile file) {
+        file.Bands ??= File?.Bands;          // or the colours go until they are looked up again
         File = file;
         SetParameters();
         Raise(Changed);
@@ -1698,7 +1699,15 @@ public sealed class Deck : IDisposable {
         SecondsToPosX = 1.0 / (File.Duration == 0 ? 1 : File.Duration) * WaveformWidth;
 
         BuildBeatGrid();
+        MeasureBands();
         return true;
+    }
+
+    // Has the track's lows, mids and highs measured if the waveform is to be coloured by them and it is
+    // not known yet. The waveforms pick them up from the file once they are there.
+    public void MeasureBands() {
+        if(!Program.Settings.Playback.ColorByFrequency || File is not { Bands: null } file) return;
+        Task.Run(() => Program.Library.MeasureBands(file));
     }
 
     // Both the grid and its flat view are published by assignment rather than filled in place.

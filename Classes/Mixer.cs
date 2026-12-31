@@ -113,6 +113,7 @@ public sealed partial class Mixer {
             Decks[i].Settings = playback.Players[i];
             Decks[i].EqProfile = eq;
             Decks[i].SetTempoRange(playback.TempoRange);
+            Decks[i].MeasureBands();
         }
         AnnounceSettings(true);
     }

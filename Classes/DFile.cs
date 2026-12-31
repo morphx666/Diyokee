@@ -45,6 +45,11 @@ namespace Diyokee {
         public string Filename { get; set; } = "";
         public double Duration { get; set; } = 0;
         public string Waveform { get; set; } = ""; // Base64 encoded
+
+        // The lows, mids and highs of each bar of the waveform (see WaveformBands). Null for a track
+        // analysed before they were measured, until a deck wants them. Replaced, never edited.
+        public byte[]? Bands { get; set; }
+
         public float BPM { get; set; } = 0;
         public double DownbeatAt { get; set; } = -1;
         public string Key { get; set; } = "";

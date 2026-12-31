@@ -26,6 +26,9 @@ public sealed class TrackLibrary(IDbContextFactory<CacheDbContext> caches) {
     // One save at a time too: each reads the row and then changes it.
     private readonly SemaphoreSlim saving = new(1, 1);
 
+    // Reading a whole track for its bands, which must not hold up either of the others.
+    private readonly SemaphoreSlim measuring = new(1, 1);
+
     // Fills the track in, from the cache or by analysing it. One that cannot be played ends up not valid.
     public async Task Analyze(DFile file, CancellationToken cancel) {
         await analysis.WaitAsync(cancel);
@@ -115,6 +118,35 @@ public sealed class TrackLibrary(IDbContextFactory<CacheDbContext> caches) {
         Deck.Raise(CuesEdited, file);
     }
 
+    // Fills in DFile.Bands for a track analysed before they were part of the analysis. It takes reading
+    // the whole track, so it is only done for one that is on a deck.
+    public async Task MeasureBands(DFile file) {
+        await measuring.WaitAsync();
+        try {
+            if(file.Bands != null) return;
+
+            // Another copy of the track may have had it done.
+            await using CacheDbContext cache = await caches.CreateDbContextAsync();
+            IQueryable<DFile> row = cache.Files.Where(f => f.Filename == file.Filename);
+            byte[]? bands = await row.Select(f => f.Bands).FirstOrDefaultAsync();
+            if(bands == null) {
+                int handle = BassStreamFactory.CreateStreamFile(file.Filename, 0, 0, BASSFlag.BASS_STREAM_DECODE | BASSFlag.BASS_SAMPLE_MONO | BASSFlag.BASS_STREAM_PRESCAN);
+                if(handle == 0) throw new Exception(Bass.BASS_ErrorGetCode().ToString());
+                try {
+                    bands = GenerateWaveform(handle).Bands;
+                } finally {
+                    Bass.BASS_StreamFree(handle);
+                }
+                await row.ExecuteUpdateAsync(set => set.SetProperty(f => f.Bands, bands));
+            }
+            file.Bands = bands;
+        } catch(Exception ex) {
+            Program.Logger.LogError($"Error measuring the frequencies of {file.Filename}: {ex.Message}");
+        } finally {
+            measuring.Release();
+        }
+    }
+
     private static async Task Fill(DFile file, CacheDbContext cache) {
         var cachedFile = await cache.Files
             .Include(f => f.CuePoints)
@@ -167,7 +199,8 @@ public sealed class TrackLibrary(IDbContextFactory<CacheDbContext> caches) {
                 file.DownbeatAt = CalcDownbeat(file, handle);
                 BassFx.BASS_FX_BPM_Free(handle);
 
-                file.Waveform = GenerateWaveform(handle).Zip();
+                (string peaks, file.Bands) = GenerateWaveform(handle);
+                file.Waveform = peaks.Zip();
 
                 Bass.BASS_StreamFree(handle);
 
@@ -184,6 +217,7 @@ public sealed class TrackLibrary(IDbContextFactory<CacheDbContext> caches) {
             file.Year = cachedFile.Year;
             file.Duration = cachedFile.Duration;
             file.Waveform = cachedFile.Waveform;
+            file.Bands = cachedFile.Bands;
             file.BPM = cachedFile.BPM;
             file.DownbeatAt = cachedFile.DownbeatAt;
             file.Key = cachedFile.Key;
@@ -230,21 +264,24 @@ public sealed class TrackLibrary(IDbContextFactory<CacheDbContext> caches) {
         return downbeatAt;
     }
 
-    private static string GenerateWaveform(int handle) {
+    private static (string Peaks, byte[] Bands) GenerateWaveform(int handle) {
         Bass.BASS_ChannelSetPosition(handle, 0, BASSMode.BASS_POS_BYTE);
         long bufferLen = Bass.BASS_ChannelSeconds2Bytes(handle, DFile.TimeSlice);
         Int16[] buffer = new Int16[bufferLen];
 
         StringBuilder sb = new();
         int maxValue = Int16.MaxValue / 2;
+        WaveformBands bands = new(Bass.BASS_ChannelGetInfo(handle).freq);
 
         while(true) {
-            if(Bass.BASS_ChannelGetData(handle, buffer, buffer.Length) <= 0) break;
+            int bytes = Bass.BASS_ChannelGetData(handle, buffer, buffer.Length);
+            if(bytes <= 0) break;
+            bands.AddBar(buffer.AsSpan(0, bytes / sizeof(Int16)));
             double avg = buffer.Average(b => b < 0 ? -b : b) / maxValue;
             sb.Append(avg.ToString());
             sb.Append('|');
         }
 
-        return sb.ToString().TrimEnd('|');
+        return (sb.ToString().TrimEnd('|'), bands.Levels);
     }
 }

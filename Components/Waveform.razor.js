@@ -6,9 +6,10 @@
 // and the beatmatching strip sampled the playhead on a second, unsynchronised timer, so the same
 // position was sometimes shown twice and sometimes skipped.
 //
-// Now the server sends three things, each only when it changes:
+// Now the server sends four things, each only when it changes:
 //
 //   peaks   once per track, already normalised to 0..1
+//   colors  red, green and blue for each peak, or null to draw them all in the deck's colour
 //   scene   what to draw on top: beat lines, cues, the loop, the grid editor's furniture
 //   motion  where the playhead was, how fast it was moving, and WHEN (server clock)
 //
@@ -46,6 +47,7 @@ export function attach(canvas) {
         canvas,
         ctx: canvas.getContext("2d"),
         peaks: [],
+        colors: null,
         scene: null,
         base: 0,
         rate: 0,        // head units per millisecond
@@ -76,6 +78,13 @@ export function setPeaks(canvas, peaks) {
     const deck = decks.get(canvas);
     if(!deck) return;
     deck.peaks = peaks ?? [];
+    invalidate(deck);
+}
+
+export function setColors(canvas, colors) {
+    const deck = decks.get(canvas);
+    if(!deck) return;
+    deck.colors = colors;
     invalidate(deck);
 }
 
@@ -227,13 +236,22 @@ function draw(deck, head) {
     // The bars, as one path and one fill rather than a call per bar. Left at their exact
     // fractional position, unlike everything thin drawn after them: a wide filled bar scrolls
     // smoothly that way, and snapping it would make the motion step.
+    //
+    // With colours of their own they cannot share a fill, so then it is a call per bar.
+    const colors = deck.colors;
     if(wfw > 0) {
         ctx.beginPath();
         for(let i = Math.max(0, Math.floor((pbh - cw2) / wfw - 1)); i < peaks.length; i++) {
             const x = i * wfw + cw2 - pbh;
             if(x >= cw) break;
             const y = ch2 - peaks[i] * ch2;
-            ctx.rect(x, y, wfw - 1, ch - y * 2);
+            const c = i * 3;
+            if(colors && c + 2 < colors.length) {
+                ctx.fillStyle = `rgb(${colors[c]},${colors[c + 1]},${colors[c + 2]})`;
+                ctx.fillRect(x, y, wfw - 1, ch - y * 2);
+            } else {
+                ctx.rect(x, y, wfw - 1, ch - y * 2);
+            }
         }
         ctx.fillStyle = sc.color;
         ctx.fill();

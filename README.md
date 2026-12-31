@@ -18,6 +18,7 @@ The controls are the usual ones. What is worth knowing:
 - Use the Jump and Cue buttons to switch between the Loop/Jump and Cue tabs.
   ![image](https://github.com/user-attachments/assets/0487c141-c905-4c06-971a-43369ebf5403)
 - The search box under the file list is recursive and matches file names.
+- Settings > Playback > Color by frequency colors the waveforms by what is in them: red lows, green mids, blue highs.
 - Drag the synced waveform to scratch. Touch and release behaviour is under Settings > Playback.
 - Double-click a track for Track Properties.
   ![image](https://github.com/user-attachments/assets/ca1c7bf1-2785-458c-be03-500d362e8cde)

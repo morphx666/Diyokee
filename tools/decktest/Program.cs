@@ -909,6 +909,30 @@ internal static class DeckTest {
         // Not which tempo: a clip this short is too little for the detector to be held to it.
         Check("and both know as much about it", mine.BPM > 0 && theirs.BPM == mine.BPM && mine.Waveform != "" && theirs.Waveform == mine.Waveform && theirs.Key == mine.Key);
 
+        // A second each of bass, midrange and treble, the treble much the quietest, as it is in music.
+        WaveformBands tones = new(Rate);
+        for(int bar = 0, n = 0; bar < 60; bar++) {
+            (double hz, double level) = bar < 20 ? (60, 0.5) : bar < 40 ? (800, 0.2) : (8000, 0.05);
+            short[] samples = new short[Rate / 20];
+            for(int i = 0; i < samples.Length; i++, n++) samples[i] = (short)(32000 * level * Math.Sin(2 * Math.PI * hz * n / Rate));
+            tones.AddBar(samples);
+        }
+        WaveformBands.Colors colors = new(tones.Levels);
+        WaveformBands.Rgb bass = colors.Between(10, 11), middle = colors.Between(30, 31), treble = colors.Between(50, 51);
+        Check("bass is red, midrange green and treble blue", bass.R > 2 * Math.Max(bass.G, bass.B) && middle.G > 2 * Math.Max(middle.R, middle.B)
+              && treble.B > 1.5 * Math.Max(treble.R, treble.G), $"{bass} {middle} {treble}");
+
+        Check("a new track's bands are measured with its waveform", mine.Bands?.Length == mine.WaveformUnZipped.Split('|').Length * WaveformBands.Count
+              && theirs.Bands!.SequenceEqual(mine.Bands));
+        using(CacheDbContext cache = caches.CreateDbContext()) cache.Files.ExecuteUpdate(set => set.SetProperty(f => f.Bands, (byte[]?)null));
+        DFile older = new() { Filename = path };
+        library.Analyze(older, default).Wait();
+        bool missing = older.Bands == null;
+        library.MeasureBands(older).Wait();
+        DFile reread = new() { Filename = path };
+        library.Analyze(reread, default).Wait();
+        Check("an older track's are measured when asked for, and kept", missing && older.Bands!.SequenceEqual(mine.Bands!) && reread.Bands!.SequenceEqual(mine.Bands!));
+
         string bad = Path.Combine(AppContext.BaseDirectory, "bad.mp3");
         File.WriteAllText(bad, "not music");
         DFile broken = new() { Filename = bad, IsPlaceholder = true };
