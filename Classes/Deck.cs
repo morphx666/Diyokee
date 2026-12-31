@@ -112,6 +112,10 @@ public sealed class Deck : IDisposable {
     internal List<(double X, double Seconds)> BeatMarkers = new();
     private double cuePoint = 0;
 
+    // Where the playhead was last put by hand, or NaN once the cue has been set there or gone back to.
+    // It is what tells CueDown whether to set the cue or only play from it.
+    private double movedTo = double.NaN;
+
     private KeyTools keyTools = new();
     // ---------------------------------------------------------------- what it is and what it holds
 
@@ -399,6 +403,7 @@ public sealed class Deck : IDisposable {
     // quantity that used to be divided by, and the engine does not need it.
     public void ScratchBy(object who, double deltaPixels) {
         if(engine == null || !engine.IsTouched || !Holds(who) || WaveformBarWidth <= 0) return;
+        if(deltaPixels != 0) NoteScratchMove();
 
         gestureOffsetSeconds += deltaPixels * DFile.TimeSlice / WaveformBarWidth
                                 * Program.Settings.Playback.Scratch.MouseSensitivity;
@@ -406,6 +411,12 @@ public sealed class Deck : IDisposable {
     }
 
     private double gestureOffsetSeconds;
+
+    // Dragging a stopped record is how it is put somewhere. Scratching a playing one is performing, and
+    // must not cost the cue. The value hardly matters: CueDown reads a stopped deck's own position.
+    private void NoteScratchMove() {
+        if(scratchFromPaused) movedTo = PositionSeconds;
+    }
 
     // One revolution of a 33 1/3 rpm record.
     private const double VinylSecondsPerRevolution = 60.0 / (100.0 / 3.0);
@@ -472,6 +483,7 @@ public sealed class Deck : IDisposable {
         lastJogTickAt = now;
         if(fromTopPlate) lastTopPlateAt = now;
 
+        if(ticks != 0) NoteScratchMove();
         gestureOffsetSeconds += (double)ticks / ticksPerRevolution * VinylSecondsPerRevolution;
         engine.SetGestureTarget(gestureOffsetSeconds);
     }
@@ -761,8 +773,21 @@ public sealed class Deck : IDisposable {
         if(masterSplitterHandle == 0) return;
 
         PauseOutputs();
+        movedTo = double.NaN;
         SeekSeconds(resetToCuePoint ? cuePoint : 0);
         SetState(DeckStates.Stopped);
+    }
+
+    // The CUE button going down; letting it go is Stop(true). If the playhead has been moved since the
+    // cue was last set, the cue is set there first, on the nearest beat if snap says so. A playing deck
+    // has run on since it was moved, so there it is the place it was moved to that counts.
+    public void CueDown(bool snap, bool autoSync) {
+        double moved = movedTo;
+        if(!double.IsNaN(moved)) {
+            double position = SetCuePoint(IsPlaying ? moved : PositionSeconds, snap);
+            if(!IsPlaying) SeekSeconds(position);
+        }
+        Play(autoSync);
     }
 
     public void SetTrackVolume(double value) {
@@ -1024,6 +1049,8 @@ public sealed class Deck : IDisposable {
         FreeStreams();
         Peaks = [];                          // or the last track's waveform stays up until the new one's is unpacked
         BeatMarkers = [];
+        cuePoint = 0;                        // the last track's cue means nothing in this one
+        movedTo = double.NaN;
 
         if(File == null) return;
 
@@ -1747,6 +1774,7 @@ public sealed class Deck : IDisposable {
     public void SnapToCuePoint(CuePoint cp) {
         if(File == null) return;
         cuePoint = cp.Position;
+        movedTo = double.NaN;
         SeekSeconds(cuePoint);
     }
 
@@ -1764,11 +1792,12 @@ public sealed class Deck : IDisposable {
     // Returns the cue position in seconds, snapping to the nearest beat marker unless told not to,
     // and records it as the cue point.
     private double SetCuePoint(double seconds, bool snap) {
-        if(snap && HasBeats) seconds = grid.NearestBeat(seconds);
-
-        cuePoint = seconds;
+        cuePoint = Snapped(seconds, snap);
+        movedTo = double.NaN;
         return cuePoint;
     }
+
+    private double Snapped(double seconds, bool snap) => snap && HasBeats ? grid.NearestBeat(seconds) : seconds;
 
     public void ToggleLoop(bool snap) {
         if(File == null) return;
@@ -1806,6 +1835,7 @@ public sealed class Deck : IDisposable {
         double target = here + direction * (0.05 * 60.0 / Math.Max(1.0, grid.TempoAt(here)));
         if(target > LengthSeconds) return;
         if(target < 0) target = 0;
+        movedTo = target;
         SeekSeconds(target);
     }
 
@@ -1823,7 +1853,7 @@ public sealed class Deck : IDisposable {
 
         if(File == null) return;
 
-        double position = SetCuePoint(PositionSeconds, snap);
+        double position = Snapped(PositionSeconds, snap);
         if(resetStart) Loop.Start = position;
         // Walked over the grid rather than divided by one tempo, so an 8-beat loop that straddles
         // a tempo change still ends on a beat instead of drifting off by however much the tempo moved.
@@ -1914,6 +1944,7 @@ public sealed class Deck : IDisposable {
         if(offset > LengthSeconds) return;
         if(offset < 0) offset = 0;
 
+        movedTo = offset;
         SeekSeconds(offset);
     }
 
@@ -2160,7 +2191,8 @@ public sealed class Deck : IDisposable {
             if(Bass.BASS_ChannelIsActive(masterSplitterHandle) == BASSActive.BASS_ACTIVE_PLAYING) {
                 long dragged = Interlocked.Read(ref overviewDrag);
                 if(dragged != NotDragging) {
-                    SeekSeconds(WaveformHeadToSeconds(dragged));
+                    movedTo = WaveformHeadToSeconds(dragged);
+                    SeekSeconds(movedTo);
                     SampleHead(dragged, 0);
                 } else {
                     // Both during normal playback and during a scratch the display follows the

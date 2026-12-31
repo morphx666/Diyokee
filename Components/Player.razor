@@ -98,9 +98,6 @@
              @onmouseup="HandleStopAndSnapClick">
             <i class="fa-solid fa-forward-step"></i>
         </div>
-        <div class="button-3d icon" @onmouseup="HandleSnapToClosestBeatMarker">
-            <i class="fa-solid fa-down-left-and-up-right-to-center fa-rotate-by" style="--fa-rotate-angle: 45deg;"></i>
-        </div>
         @if(!MinimalMode) {
             <div class="button-3d icon" @onmouseup="HandleRequestedFileCue"><i class="fa-solid fa-eject"></i></div>
             <div class="button-3d icon" @onmouseup="HandleSyncBPMToOtherPlayer"><i class='fa-solid fa-music'></i><i class="fa-solid fa-arrow-left small-arrow"></i><span>@(Deck.Other?.Settings.Name ?? "")</span></div>
@@ -250,8 +247,10 @@
     // ---------------------------------------------------------------- clicks
 
     private void HandlePlayClick(MouseEventArgs e) {
-        if(e.Button == 0) Deck.Play(Deck.HasBeats && Snap && Program.Settings.Playback.SyncPlayback);
+        if(e.Button == 0) Deck.Play(AutoSync);
     }
+
+    private bool AutoSync => Deck.HasBeats && Snap && Program.Settings.Playback.SyncPlayback;
 
     private void HandleStopClick(MouseEventArgs e) {
         if(e.Button == 0) Deck.Stop(false);
@@ -264,7 +263,7 @@
     private void HandleCueDown(MouseEventArgs e) {
         if(e.Button != 0) return;
         cueHeld = true;
-        HandlePlayClick(e);
+        Deck.CueDown(Snap, AutoSync);
     }
 
     private void HandleStopAndSnapClick(MouseEventArgs e) {
@@ -278,10 +277,6 @@
         if(cueHeld) Deck.Stop(true);
         if(syncHeld) Deck.ResetTempo();
         cueHeld = syncHeld = false;
-    }
-
-    private void HandleSnapToClosestBeatMarker(MouseEventArgs e) {
-        if(e.Button == 0) Deck.SnapToClosestBeatMarker(Snap);
     }
 
     private void HandleRequestedFileCue(MouseEventArgs e) {

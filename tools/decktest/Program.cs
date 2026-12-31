@@ -231,6 +231,75 @@ internal static class DeckTest {
             deck.Stop(true);
             Thread.Sleep(50);
             Near("and stopping to the cue goes back there", deck.PositionSeconds, 10.0, 0.01);
+
+            // The cue button: it sets the cue only when the playhead has been moved by hand.
+            void Cue(bool snap) {
+                deck.CueDown(snap, false);
+                Thread.Sleep(200);
+                deck.Stop(true);
+                Thread.Sleep(50);
+            }
+            void Drag(double seconds) {
+                object me = new();
+                deck.BeginScratch(me);
+                deck.ScratchBy(me, seconds * deck.WaveformBarWidth / DFile.TimeSlice / App.Settings.Playback.Scratch.MouseSensitivity);
+                Thread.Sleep(400);
+                deck.EndScratch(me);
+                Thread.Sleep(600);
+            }
+
+            Drag(1.13);
+            double put = deck.PositionSeconds;
+            Check("dragging a stopped deck moves it", Math.Abs(put - 10) > 0.5, $"{put:0.000}");
+            deck.CueDown(true, false);
+            Check("the cue button plays while held", deck.IsPlaying);
+            Thread.Sleep(200);
+            deck.Stop(true);
+            Thread.Sleep(50);
+            double cue = Math.Round(put / Beat) * Beat;
+            Near("and has set the cue to the nearest beat", deck.PositionSeconds, cue, 0.01);
+
+            Cue(true);
+            Near("pressing it again keeps it", deck.PositionSeconds, cue, 0.01);
+            deck.Play(false); Thread.Sleep(700); deck.Play(false); Thread.Sleep(50);
+            Cue(true);
+            Near("playing on and pausing does not move it", deck.PositionSeconds, cue, 0.01);
+            deck.Play(false); Thread.Sleep(700);
+            deck.SetLoopSize(4, true); deck.SetLoopSize(8, true);
+            Cue(true);
+            Near("nor does picking a loop size", deck.PositionSeconds, cue, 0.01);
+
+            deck.JogWheelForward();
+            Thread.Sleep(50);
+            put = deck.PositionSeconds;
+            Cue(false);
+            Check("without snapping it is set to the exact spot", Math.Abs(put - cue) > 0.01 && Math.Abs(deck.PositionSeconds - put) < 0.01, $"{put:0.000}, {deck.PositionSeconds:0.000}");
+
+            deck.Play(false);
+            Thread.Sleep(200);
+            deck.DragOverview((long)(20.07 * deck.WaveformBarWidth / DFile.TimeSlice));
+            Thread.Sleep(100);
+            deck.ReleaseOverview();
+            Thread.Sleep(1200);
+            Cue(true);
+            Near("seeking a playing deck sets it to where it was moved to", deck.PositionSeconds, 20.0, 0.01);
+
+            deck.Play(false);
+            Thread.Sleep(200);
+            Drag(0.8);
+            Cue(true);
+            Near("scratching a playing deck leaves it alone", deck.PositionSeconds, 20.0, 0.01);
+
+            deck.Stop(false);
+            Cue(true);
+            Near("so does going back to the start", deck.PositionSeconds, 20.0, 0.01);
+
+            deck.DragOverview((long)(5.06 * deck.WaveformBarWidth / DFile.TimeSlice));
+            Thread.Sleep(150);
+            deck.ReleaseOverview();
+            Thread.Sleep(100);
+            Cue(true);
+            Near("and seeking a stopped deck in the overview sets it", deck.PositionSeconds, 5.0, 0.01);
         }
 
         // ------------------------------------------------------------------ 4

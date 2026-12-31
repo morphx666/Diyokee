@@ -14,7 +14,7 @@ The controls are the usual ones. What is worth knowing:
 - **Holding `Shift` suppresses beat snapping** wherever it would otherwise apply - setting the cue, jumping, dragging the playhead.
 - Faders and knobs take the scroll wheel as well as click and drag.
 - The EQ can use the frequencies of popular mixing consoles: pick one under Settings > Playback > Equalizer Profile.
-- The <img src="https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/wwwroot/images/readme/down-left-and-up-right-to-center.svg" width="12"> button sets the deck's single cue point; hold <img src="https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/wwwroot/images/readme/forward-step.svg" width="12"> to play from it. The Cue tab keeps as many named cue points as you like.
+- Hold <img src="https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/wwwroot/images/readme/forward-step.svg" width="12"> to play from the deck's cue point; let go and it returns there. After moving the playhead, pressing it sets the cue to the nearest beat (hold `Shift` for the exact spot), where it stays until you move the playhead and press it again. The Cue tab keeps as many named cue points as you like.
 - Use the Jump and Cue buttons to switch between the Loop/Jump and Cue tabs.
   ![image](https://github.com/user-attachments/assets/0487c141-c905-4c06-971a-43369ebf5403)
 - The search box under the file list is recursive and matches file names.

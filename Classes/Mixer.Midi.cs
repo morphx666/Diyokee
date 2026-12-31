@@ -51,13 +51,13 @@ public sealed partial class Mixer {
     }
 
     // The deck mappings the Track Properties preview can honour. It is a MinimalMode deck: a
-    // waveform, a volume fader and the four transport buttons, and nothing else. There is no tempo
+    // waveform, a volume fader and the transport buttons, and nothing else. There is no tempo
     // fader, no EQ, no filters and no loop panel, so this is a whitelist of what the preview
     // actually has rather than a filtered copy of the deck switch below. Everything else is
     // dropped, which is the point: a mapping with nowhere to go here must not fall through to the live deck A.
     //
-    // Each of these has a visible counterpart in the dialog, so the controller and the screen
-    // agree about what just happened.
+    // Each of these but the beat snap has a visible counterpart in the dialog, so the controller and
+    // the screen agree about what just happened.
     private void HandlePreviewMidiEvent(Deck preview, string propertyName, MidiControllerProfile.MidiMapping mapping, BASS_MIDI_EVENT midiEvent, int velocity, bool snap) {
         // Play is passed false throughout: the preview has no other deck, so there is nothing to
         // drop in on and Play would take the plain path whatever it was handed.
@@ -69,7 +69,7 @@ public sealed partial class Mixer {
                 if(velocity > 0) preview.Stop(false);
                 return;
             case "Cue":
-                if(velocity > 0) preview.Play(false); else preview.Stop(true);
+                if(velocity > 0) preview.CueDown(snap, false); else preview.Stop(true);
                 return;
             case "SnapToBeatMarker":
                 if(velocity > 0) preview.SnapToClosestBeatMarker(snap);
@@ -231,7 +231,7 @@ public sealed partial class Mixer {
                     return;
                 case "Cue":
                     if(velocity > 0) {
-                        deck.Play(deck.HasBeats && snap && Program.Settings.Playback.SyncPlayback);
+                        deck.CueDown(snap, deck.HasBeats && snap && Program.Settings.Playback.SyncPlayback);
                     } else {
                         deck.Stop(true);
                     }
