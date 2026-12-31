@@ -146,7 +146,17 @@ p{margin:0}
 .win .bar b{color:var(--c);font-weight:650;white-space:nowrap}
 .win .bar b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:8px}
 .win .bar span{flex:1;padding:3px 12px;border-radius:99px;background:var(--bg);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.remote{margin-top:clamp(56px,7vw,96px)}
+.remote{position:relative;isolation:isolate;margin-top:clamp(56px,7vw,96px)}
+/* supported controllers, taking turns behind the heading: 5 pictures, 6 s each */
+.gear{position:absolute;z-index:-1;top:-28px;right:0;width:min(46%,540px);aspect-ratio:600/340;opacity:.38;pointer-events:none;mask:linear-gradient(to right,transparent,#000 45%),linear-gradient(#000 60%,transparent 88%);mask-composite:intersect}
+.gear img{position:absolute;inset:0;width:100%;height:100%;opacity:0;animation:gear 30s linear infinite both}
+.gear img:nth-child(2){animation-delay:6s}
+.gear img:nth-child(3){animation-delay:12s}
+.gear img:nth-child(4){animation-delay:18s}
+.gear img:nth-child(5){animation-delay:24s}
+@keyframes gear{0%{opacity:0}5%,20%{opacity:1}25%,100%{opacity:0}}
+@media(max-width:879px){.gear{width:min(80%,420px);opacity:.16}}
+@media(prefers-reduced-motion:reduce){.gear img{animation:none}.gear img:first-child{opacity:1}}
 .remote .txt{display:grid;gap:18px}
 .needs{display:grid;grid-template-columns:24px minmax(0,1fr);gap:14px;margin-top:14px;padding:18px 20px;border-radius:12px;border:1px solid var(--a-deep);background:rgb(196 151 195 / .1);color:var(--mute)}
 .needs svg{width:24px;height:24px;stroke:var(--a);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -453,6 +463,13 @@ footer a:hover{color:var(--ink)}
     </div>
 
     <div class="remote" id="remote-controller">
+      <div class="gear" aria-hidden="true">
+        <img src="img/controllers/ddj-400.svg" width="600" height="340" alt="">
+        <img src="img/controllers/inpulse-300.svg" width="600" height="340" alt="">
+        <img src="img/controllers/traktor-s2-mk3.svg" width="600" height="340" alt="">
+        <img src="img/controllers/mixtrack-pro-fx.svg" width="600" height="340" alt="">
+        <img src="img/controllers/dj2go2-touch.svg" width="600" height="340" alt="">
+      </div>
       <div class="txt">
         <h2>Your controller, on any computer</h2>
         <p class="lede">A DJ controller doesn't have to be plugged into the computer running Diyokee. The browser on another computer passes every knob, pad and platter on to the decks.</p>
