@@ -105,6 +105,13 @@ p{margin:0}
 .ticks li{position:relative;padding-left:26px;color:var(--mute)}
 .ticks li strong{color:var(--ink);font-weight:650}
 .ticks li::before{content:"";position:absolute;left:0;top:.42em;width:10px;height:10px;border-radius:3px;background:var(--a)}
+.freq{display:grid;gap:clamp(24px,3vw,36px);margin-top:clamp(56px,7vw,96px)}
+.freq .txt{display:grid;gap:18px}
+.bands{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:18px 32px}
+.bands li{border-top:3px solid var(--c);padding-top:12px;color:var(--mute)}
+.bands strong{display:block;color:var(--ink);font-weight:650}
+.note{margin:0;color:var(--mute)}
+.note strong{color:var(--ink);font-weight:650}
 .duo{display:grid;gap:clamp(36px,5vw,56px);margin-top:clamp(56px,7vw,96px)}
 @media(min-width:900px){.duo{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
 .duo article{display:grid;gap:14px}
@@ -310,7 +317,7 @@ footer a:hover{color:var(--ink)}
         </ul>
       </div>
       <div class="figure">
-        <img src="img/beat-grid.webp" width="1024" height="536" alt="The Track Properties dialog: artist, title, album, genre and year, downbeat, BPM, a Grid row with Edit, Auto and Reset buttons, key, and an olive waveform with beat lines drawn across it.">
+        <img src="img/beat-grid.webp" width="1024" height="535" alt="The Track Properties dialog: artist, title, album, genre and year, downbeat, BPM, a Grid row with Edit, Auto and Reset buttons, a metronome, key, and a mauve waveform with beat lines drawn across it.">
       </div>
     </div>
 
@@ -330,19 +337,35 @@ footer a:hover{color:var(--ink)}
       </div>
     </div>
 
+    <div class="freq" id="frequency">
+      <div class="txt">
+        <h2>See the bass before you hear it</h2>
+        <p class="lede">Waveforms are drawn in each deck's own color. Turn on Color by frequency and every bar takes the color of the sound in it instead, so kicks, vocals and breakdowns stand out at a glance.</p>
+      </div>
+      <div class="figure">
+        <img src="img/frequency.webp" width="1481" height="420" alt="Decks A and B playing with Color by frequency on: tall red bars on every kick, with green, cyan and blue bars between them, and track overviews that change color from section to section.">
+      </div>
+      <ul class="bands">
+        <li style="--c:#ff3b30"><strong>Red for lows</strong> Kick drums and basslines.</li>
+        <li style="--c:#34d058"><strong>Green for mids</strong> Vocals, synths and melodies.</li>
+        <li style="--c:#3a8dff"><strong>Blue for highs</strong> Hi-hats and cymbals.</li>
+      </ul>
+      <p class="note">In-between colors are a mix. It's off until you want it: tick <strong>Color by frequency</strong> under Settings, Playback. The colors stay the same in every theme.</p>
+    </div>
+
     <div class="duo">
       <article>
-        <div class="figure fit"><img src="img/cues.png" width="611" height="418" alt="A deck showing a named cue point called Beat Drop on the waveform, with a cue list holding Beat Drop and Buildup and their times."></div>
+        <div class="figure fit"><img src="img/cues.png" width="597" height="420" alt="A deck showing a named cue point called Beat Drop on the waveform, with a cue list holding Beat Drop and Buildup and their times."></div>
         <h3>Named cue points</h3>
         <p>Mark the drop, the breakdown and the vocal, name them, and jump straight to any of them. The Cue tab sits beside Loop and Jump, one click away.</p>
       </article>
       <article>
-        <div class="figure"><img src="img/scratch-settings.webp" width="1024" height="642" alt="Playback settings: behaviour options, waveform measure lines, and scratching options for what happens on touch and on release, spin-up time, follow time and mouse sensitivity."></div>
+        <div class="figure"><img src="img/scratch-settings.webp" width="2048" height="1308" alt="Playback settings: behaviour options, waveform coloring and measure lines, and scratching options for what happens on touch and on release, spin-up time, follow time and mouse sensitivity."></div>
         <h3>Scratching that feels like yours</h3>
         <p>Choose what a touch does — the hand takes over, like vinyl — what a release does, such as spinning back up to speed, and how tightly playback follows your hand.</p>
       </article>
       <article>
-        <div class="figure"><img src="img/routing.webp" width="1024" height="642" alt="The Output Routing matrix: every sound card's speakers as columns, with Master and Monitor rows of checkboxes."></div>
+        <div class="figure"><img src="img/routing.webp" width="2048" height="1308" alt="The Output Routing matrix: every sound card's speakers as columns, with Master and Monitor rows of checkboxes, above the settings of the built-in stream."></div>
         <h3>Route every output</h3>
         <p>Each sound card and each of its speakers is a column; tick where the master and the headphone monitor go. You hear the change before you save it.</p>
       </article>
