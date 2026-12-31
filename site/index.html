@@ -149,14 +149,9 @@ p{margin:0}
 .remote{position:relative;isolation:isolate;margin-top:clamp(56px,7vw,96px)}
 /* supported controllers, taking turns behind the heading: 5 pictures, 6 s each */
 .gear{position:absolute;z-index:-1;top:-28px;right:0;width:min(46%,540px);aspect-ratio:600/340;opacity:.38;pointer-events:none;mask:linear-gradient(to right,transparent,#000 45%),linear-gradient(#000 60%,transparent 88%);mask-composite:intersect}
-.gear img{position:absolute;inset:0;width:100%;height:100%;opacity:0;animation:gear 30s linear infinite both}
-.gear img:nth-child(2){animation-delay:6s}
-.gear img:nth-child(3){animation-delay:12s}
-.gear img:nth-child(4){animation-delay:18s}
-.gear img:nth-child(5){animation-delay:24s}
-@keyframes gear{0%{opacity:0}5%,20%{opacity:1}25%,100%{opacity:0}}
+.gear img{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity 1.5s linear}
+.gear img.on{opacity:1}
 @media(max-width:879px){.gear{width:min(80%,420px);opacity:.16}}
-@media(prefers-reduced-motion:reduce){.gear img{animation:none}.gear img:first-child{opacity:1}}
 .remote .txt{display:grid;gap:18px}
 .needs{display:grid;grid-template-columns:24px minmax(0,1fr);gap:14px;margin-top:14px;padding:18px 20px;border-radius:12px;border:1px solid var(--a-deep);background:rgb(196 151 195 / .1);color:var(--mute)}
 .needs svg{width:24px;height:24px;stroke:var(--a);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -464,7 +459,7 @@ footer a:hover{color:var(--ink)}
 
     <div class="remote" id="remote-controller">
       <div class="gear" aria-hidden="true">
-        <img src="img/controllers/ddj-400.svg" width="600" height="340" alt="">
+        <img class="on" src="img/controllers/ddj-400.svg" width="600" height="340" alt="">
         <img src="img/controllers/inpulse-300.svg" width="600" height="340" alt="">
         <img src="img/controllers/traktor-s2-mk3.svg" width="600" height="340" alt="">
         <img src="img/controllers/mixtrack-pro-fx.svg" width="600" height="340" alt="">
@@ -644,10 +639,29 @@ footer a:hover{color:var(--ink)}
   chips.forEach(c => c.addEventListener('change', show));
   addEventListener('pageshow', show);
 }
+// Calls step every ms milliseconds, but only while el is on screen, and never for those who ask for
+// reduced motion. Animating on every frame made Firefox on a Mac struggle to scroll the page.
+const whileVisible = (el, ms, step) => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let timer;
+  new IntersectionObserver(entries => {
+    clearInterval(timer);
+    if (entries.at(-1).isIntersecting) timer = setInterval(step, ms);
+  }).observe(el);
+};
+{
+  // The supported controllers, one after another.
+  const gear = document.querySelector('.gear');
+  whileVisible(gear, 6000, () => {
+    const on = gear.querySelector('.on');
+    on.classList.remove('on');
+    (on.nextElementSibling || gear.firstElementChild).classList.add('on');
+  });
+}
 {
   // The overview waveform strip: deck A on the left, deck B on the right, like the console.
   const cv = document.getElementById('wave');
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const g = cv.getContext('2d', {alpha: false});
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const bars = Array.from({length: 900}, (_, i) => {
@@ -661,7 +675,6 @@ footer a:hover{color:var(--ink)}
   const draw = () => {
     const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
     if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-    const g = cv.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     const step = 3, n = Math.floor(w / step), mid = h / 2;
@@ -682,17 +695,12 @@ footer a:hover{color:var(--ink)}
   };
   const ro = new ResizeObserver(draw);
   ro.observe(cv);
-  if (!still) {
-    let last = performance.now();
-    const tick = now => {
-      head += (now - last) / 400000;
-      if (head > 1) head = 0;
-      last = now;
-      draw();
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }
+  // The playhead crosses its half in 400 seconds, about a pixel per step on a wide window.
+  whileVisible(cv, 300, () => {
+    head += 300 / 400000;
+    if (head > 1) head = 0;
+    draw();
+  });
 }
 </script>
 </body>
