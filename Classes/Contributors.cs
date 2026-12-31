@@ -33,6 +33,7 @@ namespace Diyokee {
                 "macOS fixes: external drives show up in the folder picker and can be browsed from their root",
                 "MIDI fixes: buttons sent on CC 10 now work, and Jump and Tempo Up/Down mappings do something",
             ]),
+            new("Marcelo Flix Diaz", "Professional DJ consultant", "https://github.com/marceloflix", []),
         ];
     }
 }

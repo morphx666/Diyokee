@@ -732,12 +732,15 @@
                                 }
                                 <span class="contributor-role">@contributor.Role</span>
                             </div>
-                            <ul>
-                                @foreach (string contribution in contributor.Contributions)
-                                {
-                                    <li>@contribution</li>
-                                }
-                            </ul>
+                            @if (contributor.Contributions.Length > 0)
+                            {
+                                <ul>
+                                    @foreach (string contribution in contributor.Contributions)
+                                    {
+                                        <li>@contribution</li>
+                                    }
+                                </ul>
+                            }
                         </div>
                     }
                 </div>
