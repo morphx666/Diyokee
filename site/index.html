@@ -52,7 +52,21 @@ p{margin:0}
 .nav nav{display:flex;gap:22px}
 .nav nav a{color:var(--mute);text-decoration:none;font-size:15px;font-weight:500}
 .nav nav a:hover{color:var(--ink)}
-@media(max-width:1160px){.nav nav{display:none}}
+.menu{display:none;place-items:center;width:44px;height:44px;margin-right:-10px;padding:0;border:0;border-radius:10px;background:none;color:var(--ink);cursor:pointer}
+.menu svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+.menu .x,.nav.open .menu .bars{display:none}
+.nav.open .menu .x{display:inline}
+/* too narrow for the links in a row: they drop down from the menu button instead */
+@media(max-width:1160px){
+  .nav .wrap{gap:12px}
+  .menu{display:grid;order:1}
+  .nav nav{display:none;position:absolute;top:100%;left:0;right:0;gap:0;padding:8px max(5vw,16px) 16px;max-height:calc(100vh - 65px);max-height:calc(100dvh - 65px);overflow-y:auto;overscroll-behavior:contain;background:var(--bg2);border-bottom:1px solid var(--line);box-shadow:0 24px 40px rgb(0 0 0 / .5)}
+  .nav.open nav{display:grid}
+  .nav nav a{padding:12px 0;font-size:17px;color:var(--ink)}
+  .nav nav a + a{border-top:1px solid var(--line)}
+  .nav nav a:hover{color:var(--b)}
+  .nav nav a:focus-visible{outline-offset:-2px}
+}
 
 /* buttons */
 .btn{display:inline-flex;align-items:center;gap:10px;min-height:46px;padding:0 20px;border-radius:10px;font-weight:650;font-size:15.5px;text-decoration:none;border:1px solid transparent;transition:background .15s,border-color .15s}
@@ -225,7 +239,10 @@ footer a:hover{color:var(--ink)}
 <header class="nav">
   <div class="wrap">
     <a class="brand" href="#top"><img src="img/icon.png" alt="" width="30" height="30">Diyokee</a>
-    <nav aria-label="Sections">
+    <button class="menu" id="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="sections">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="bars" d="M4 6h16M4 12h16M4 18h16"/><path class="x" d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <nav id="sections" aria-label="Sections">
       <a href="#features">Features</a>
       <a href="#beat-grid">Beat grid</a>
       <a href="#effects">Effects</a>
@@ -582,6 +599,22 @@ footer a:hover{color:var(--ink)}
 </footer>
 
 <script>
+{
+  // The sections menu on narrow screens. Closed by picking a section, a click elsewhere, or Escape.
+  const nav = document.querySelector('.nav');
+  const button = document.getElementById('menu');
+  const set = open => {
+    nav.classList.toggle('open', open);
+    button.setAttribute('aria-expanded', open);
+  };
+  button.addEventListener('click', () => set(!nav.classList.contains('open')));
+  document.addEventListener('click', e => {
+    if (!button.contains(e.target) && (!nav.contains(e.target) || e.target.closest('a'))) set(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && nav.classList.contains('open')) { set(false); button.focus(); }
+  });
+}
 {
   // The Mac setup's folder name follows the chip picked. Set on load too, because browsers restore
   // the choice on a reload.
