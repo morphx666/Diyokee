@@ -4,6 +4,8 @@ A free, open-source two-deck DJ mixer. The audio engine runs on your computer, a
 
 [![Watch the getting-started video](site/img/console-app.webp)](https://diyokee.com/videos/diyokee-intro-01.mp4)
 
+**Just want to use Diyokee?** There is no need to build it: download the ready-to-run version from **[diyokee.com](https://diyokee.com/#download)**.
+
 ## Building from source
 
 With the .NET 11 SDK installed:
