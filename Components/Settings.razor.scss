@@ -1137,6 +1137,14 @@
     }
 }
 
+// What a controller on another computer takes. ClientController has the same line.
+.browser-needs {
+    font-size: 0.78rem;
+    color: var(--help);
+
+    i { margin-right: 0.3rem; }
+}
+
 .stream-pending {
     margin-top: 0.4rem;
     font-size: 0.78rem;

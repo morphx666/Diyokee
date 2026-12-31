@@ -4,11 +4,13 @@
 
 @* The controller plugged into the computer this page is on. Unlike the rest of the settings it is kept by
    the browser and applies at once: it is about this computer, and there is nothing to undo. *@
+<div class="client-needs"><i class="fa-solid fa-circle-info"></i> Using a controller plugged into this computer works only in Chromium-based browsers, such as Chrome and Edge.</div>
+
 @if(state == null) {
     <div class="note">Looking for controllers on this computer</div>
 } else if(!state.Supported) {
     @if(state.Secure) {
-        <div class="note">This browser cannot hand over a MIDI controller. Chrome and Edge can.</div>
+        <div class="note">This browser cannot hand over a MIDI controller. Open this page in Chrome or Edge instead.</div>
     } else {
         <div class="note">
             Browsers only hand over a MIDI controller over https.

@@ -41,6 +41,7 @@ The controls are the usual ones. What is worth knowing:
   - If a fader works backwards, hover its cell and click the **⇄**.
   - Click a control's cell and move or press it on the controller to learn it; hover a learned cell and click its **×** to clear it.
   - Deck actions have a column per deck. Search, or show only what is **Unmapped**, to work through a new controller.
+  - A controller can also be plugged into another computer that has Diyokee open. **This works only in Chromium-based browsers, such as Chrome and Edge.** Turn on Settings > General > Secure Connection, open the `https` address it shows on that computer, and choose the controller there under Settings > MIDI.
   - Every effect switch and knob can be mapped. The beat lengths (delay time, flanger rate, chopper step) take a knob, an endless encoder or a button.
   ![image](https://raw.githubusercontent.com/morphx666/Diyokee/refs/heads/master/site/img/midi.webp)
 

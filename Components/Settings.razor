@@ -53,6 +53,8 @@
                 <div class="group">
                     <div class="group-title">Secure Connection</div>
 
+                    <div class="browser-needs"><i class="fa-solid fa-circle-info"></i> Needed to use a MIDI controller plugged into another computer, which works only in Chromium-based browsers, such as Chrome and Edge.</div>
+
                     <div class="stream-head">
                         <div class="field">
                             <InputCheckbox id="https-enabled" @bind-value="settings.Https.Enabled" />
@@ -650,6 +652,10 @@
 
                 <div class="group">
                     <div class="group-title">@(Connection.Computer == ConsoleSessions.ThisComputer ? "Controllers" : "Controller on the Diyokee Computer, and Mappings")</div>
+                    @if (Connection.Computer == ConsoleSessions.ThisComputer)
+                    {
+                        <div class="browser-needs"><i class="fa-solid fa-circle-info"></i> A controller plugged into another computer works too: it is set up in the browser there. That works only in Chromium-based browsers, such as Chrome and Edge, over the Secure Connection under General.</div>
+                    }
                     <MidiControllers Settings="settings" MidiProfiles="midiProfiles" @ref="midiControllersComponent" />
                 </div>
             </div>

@@ -52,7 +52,7 @@ p{margin:0}
 .nav nav{display:flex;gap:22px}
 .nav nav a{color:var(--mute);text-decoration:none;font-size:15px;font-weight:500}
 .nav nav a:hover{color:var(--ink)}
-@media(max-width:760px){.nav nav{display:none}}
+@media(max-width:1160px){.nav nav{display:none}}
 
 /* buttons */
 .btn{display:inline-flex;align-items:center;gap:10px;min-height:46px;padding:0 20px;border-radius:10px;font-weight:650;font-size:15.5px;text-decoration:none;border:1px solid transparent;transition:background .15s,border-color .15s}
@@ -120,6 +120,23 @@ p{margin:0}
 .duo .figure.fit{background:#444}
 .duo .figure.fit img{object-fit:contain;object-position:center}
 .duo p{color:var(--mute)}
+
+/* streaming, two DJs, a controller on the other computer */
+.listen{position:relative;padding:0 0 9% 0}
+.listen .phone{position:absolute;right:-1px;bottom:0;width:25%;border-radius:16px;border:4px solid #3a3b42}
+.windows{display:grid}
+@media(min-width:960px){.split.rev .windows{order:-1}}
+.win{border-radius:12px;overflow:hidden;border:1px solid #3a3b42;background:#2a2b31;box-shadow:0 30px 80px rgb(0 0 0 / .45);width:88%}
+.win + .win{justify-self:end;margin-top:-17%;position:relative}
+.win .bar{display:flex;align-items:center;gap:12px;padding:8px 12px;font-size:13px;color:var(--mute)}
+.win .bar b{color:var(--c);font-weight:650;white-space:nowrap}
+.win .bar b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:8px}
+.win .bar span{flex:1;padding:3px 12px;border-radius:99px;background:var(--bg);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.remote{margin-top:clamp(56px,7vw,96px)}
+.remote .txt{display:grid;gap:18px}
+.needs{display:grid;grid-template-columns:24px minmax(0,1fr);gap:14px;margin-top:14px;padding:18px 20px;border-radius:12px;border:1px solid var(--a-deep);background:rgb(196 151 195 / .1);color:var(--mute)}
+.needs svg{width:24px;height:24px;stroke:var(--a);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.needs strong{color:var(--ink);font-weight:650}
 
 /* how it works */
 .flow{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:clamp(32px,4vw,48px)}
@@ -212,6 +229,8 @@ footer a:hover{color:var(--ink)}
       <a href="#features">Features</a>
       <a href="#beat-grid">Beat grid</a>
       <a href="#effects">Effects</a>
+      <a href="#stream">Streaming</a>
+      <a href="#together">Play together</a>
       <a href="#how">How it works</a>
       <a href="#start">Tutorial</a>
       <a href="#download">Download</a>
@@ -282,7 +301,7 @@ footer a:hover{color:var(--ink)}
       <div class="feat">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="8" cy="12" r="2.5"/><path d="M14 10v4M17.5 10v4"/></svg>
         <h3>Your MIDI controller</h3>
-        <p>Play, cue, EQ, loops, jog wheels, every effect and more can be mapped to any controller and saved as a profile. Changes apply without a restart.</p>
+        <p>Play, cue, EQ, loops, jog wheels, every effect and more can be mapped to any controller and saved as a profile. Changes apply without a restart. It can even be plugged into <a href="#remote-controller">another computer</a>, using a Chromium-based browser.</p>
       </div>
       <div class="feat">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="2.5" y="14" width="4.5" height="7" rx="1.5"/><rect x="17" y="14" width="4.5" height="7" rx="1.5"/></svg>
@@ -378,7 +397,64 @@ footer a:hover{color:var(--ink)}
   </div>
 </section>
 
-<section class="band" id="how">
+<section class="band" id="stream">
+  <div class="wrap">
+    <div class="split">
+      <div class="txt">
+        <h2>Put your set on air</h2>
+        <p class="lede">Diyokee is its own radio station. Switch the stream on and whatever leaves the master goes out live, with no other software and no account to sign up for.</p>
+        <ul class="ticks">
+          <li><strong>A page for your listeners.</strong> One link opens a player on a phone or a computer, with nothing to install.</li>
+          <li><strong>They see what's playing.</strong> Title, artist, BPM, key and waveform, with both tracks on show during a mix.</li>
+          <li><strong>Any media player works too.</strong> There is a plain MP3 stream for them, up to <span class="mono">320</span> kbps.</li>
+          <li><strong>Only the mix goes out.</strong> What you cue in your headphones stays with you, and listeners never reach the console.</li>
+        </ul>
+        <p class="note">Listeners on your network can tune in right away. For the rest of the world, open the stream's port on your router.</p>
+      </div>
+      <div class="listen">
+        <div class="figure"><img src="img/listen.webp" width="1536" height="1020" alt="The listening page, marked On air: Cant You Feel It by DJ Licious and Dero's Rave by Dero, each with its BPM, key and waveform, a bar showing both are in the mix, and a Stop button with a volume slider."></div>
+        <img class="phone" src="img/listen-phone.webp" width="585" height="1140" alt="The same page on a phone, with a Listen live button.">
+      </div>
+    </div>
+
+    <div class="split rev" id="together">
+      <div class="txt">
+        <h2>Two DJs, one console</h2>
+        <p class="lede">Open Diyokee on a second computer on your network and play back to back, on the same decks at the same time. Every move one of you makes shows up on the other's screen as it happens.</p>
+        <ul class="ticks">
+          <li><strong>Everything is shared.</strong> Decks, faders, EQ, effects, loops and cues are live on both screens.</li>
+          <li><strong>Browse on your own.</strong> Each of you looks for the next track without moving the other's list, and can drop in files from your own computer.</li>
+          <li><strong>You decide who joins.</strong> A second computer waits until you press Allow, and there is room for two.</li>
+          <li><strong>One sound.</strong> The music always comes from the computer running Diyokee, so there is only ever one mix.</li>
+        </ul>
+      </div>
+      <div class="windows">
+        <div class="win" style="--c:var(--a)"><div class="bar"><b>You</b><span>localhost:5001</span></div><img src="img/together.webp" width="1360" height="495" alt="The Diyokee console on the first computer, with decks A and B both playing."></div>
+        <div class="win" style="--c:var(--b)"><div class="bar"><b>Your guest</b><span>192.168.1.2:5001</span></div><img src="img/together.webp" width="1360" height="495" alt="The same console on the second computer, showing the same tracks at the same position."></div>
+      </div>
+    </div>
+
+    <div class="remote" id="remote-controller">
+      <div class="txt">
+        <h2>Bring your own controller</h2>
+        <p class="lede">A DJ controller doesn't have to be plugged into the computer running Diyokee. Connect it to the one you're sitting at, and the browser passes every knob, pad and platter on to the decks.</p>
+      </div>
+      <div class="flow">
+        <div class="node"><span class="lbl">USB</span><h3>Your controller</h3><p>Plugged into your laptop, and set up with any of the profiles Diyokee has.</p></div>
+        <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16m-5-5 5 5-5 5"/></svg></div>
+        <div class="node mid"><span class="lbl">Chrome, Edge…</span><h3>Your browser</h3><p>Reads the controller and sends each move over the network. It remembers your controller for next time.</p></div>
+        <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16m-5-5 5 5-5 5"/></svg></div>
+        <div class="node"><span class="lbl">Diyokee-server</span><h3>The decks</h3><p>Respond as they would to a controller of their own.</p></div>
+      </div>
+      <div class="needs">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8v.1"/></svg>
+        <p><strong>Using a controller from another computer works only in Chromium-based browsers,</strong> such as Chrome and Edge, with Diyokee's Secure Connection turned on. The rest of the console, and a controller plugged into the computer running Diyokee, don't need either.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="how">
   <div class="wrap">
     <div class="intro">
       <h2>The browser is the console, your computer is the engine</h2>
@@ -426,7 +502,7 @@ footer a:hover{color:var(--ink)}
   </div>
 </section>
 
-<section class="band alt" id="download">
+<section class="band" id="download">
   <div class="wrap">
     <div class="intro">
       <h2>Download Diyokee</h2>
