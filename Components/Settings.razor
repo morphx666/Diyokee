@@ -806,7 +806,7 @@
 
     private static string UpdateDownloadUrl => UpdateRuntimeId is string rid
         ? ReleaseManifest.ZipUrl(rid)
-        : "https://github.com/morphx666/Diyokee#latest-releases";
+        : "https://github.com/morphx666/Diyokee/releases/latest";
 
     private static string UpdateDownloadLabel => UpdateRuntimeId is string rid
         ? $"Download diyokee-{rid}.zip"

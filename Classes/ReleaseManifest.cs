@@ -2,13 +2,15 @@ using Newtonsoft.Json;
 
 namespace Diyokee {
     // What a release says about itself: diyokee-version.json, written by PrepareReleases --manifest
-    // (run at the end of publish.bat) and hosted beside the release zips. Settings > About reads it
-    // to tell the user whether a newer version is out.
+    // (run by publish.bat) and attached to the GitHub release with the zips. Settings > About reads
+    // it to tell the user whether a newer version is out.
     //
     // Link-included by PrepareReleases, so the file that is written and the file that is read cannot
     // disagree about names or shape. Keep it free of anything else in the app.
     public sealed class ReleaseManifest {
-        public const string BaseUrl = "https://xfx.net/ftp/diyokee-releases/";
+        // GitHub redirects this to the newest published release - never a draft or a pre-release - so
+        // it is the same for every version. The website's download links use it too.
+        public const string BaseUrl = "https://github.com/morphx666/Diyokee/releases/latest/download/";
         public const string FileName = "diyokee-version.json";
         public static string Url => BaseUrl + FileName;
 
