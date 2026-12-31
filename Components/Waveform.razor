@@ -252,7 +252,7 @@
         return current.Colors;
     }
 
-    // Everything RenderWaveformFull draws from. A cue, a grid edit or a newly loaded track changes
+    // Everything RenderWaveformFull draws from. A cue, a loop, a grid edit or a newly loaded track changes
     // it; playback does not.
     private int FullSignature() {
         var h = new HashCode();
@@ -275,6 +275,12 @@
         if(file != null) {
             h.Add(file.Duration);
             foreach(CuePoint cp in file.CuePoints) h.Add(cp.Position);
+        }
+
+        // Only while it is on: moving a loop that is not drawn is no reason to repaint.
+        if(Deck.Loop.Enabled) {
+            h.Add(Deck.Loop.Start);
+            h.Add(Deck.Loop.End);
         }
 
         return h.ToHashCode();
@@ -874,21 +880,49 @@
             await ctx.SetFillStyleAsync(BaseColor);
         }
 
-        // Render Cue Points
+        // The loop. White rather than the deck's colour the synced waveform uses: here the bars fill most
+        // of the height in that same colour, and a band of it over them would not show. Never thinner
+        // than its two edges and a gap, since a beat is about a pixel wide at this scale.
+        if(Deck.File != null && Deck.Loop.Enabled) {
+            double x1 = Math.Floor(ToFullX(Deck.Loop.Start));
+            double x2 = Math.Max(x1 + 3, Math.Ceiling(ToFullX(Deck.Loop.End)));
+
+            await ctx.SetFillStyleAsync("#ffffff66");
+            await ctx.FillRectAsync(x1, 0, x2 - x1, ch);
+            await ctx.SetFillStyleAsync("#fff");
+            await ctx.FillRectAsync(x1, 0, 1, ch);
+            await ctx.FillRectAsync(x2 - 1, 0, 1, ch);
+        }
+
+        // Cue points: a line, and an arrow at the top pointing down it. The arrow is wider than the
+        // playhead, so a cue the deck is resting on still shows.
         if(Deck.File?.CuePoints.Count > 0) {
-            // A fresh path, or the stroke below also repaints every measure line still sitting in
-            // the bar-line path above - in cue orange, so one cue looked like a dozen.
-            await ctx.BeginPathAsync();
-            await ctx.SetStrokeStyleAsync("#f92");
+            const double ArrowHalfWidth = 5;
+            const double ArrowHeight = 7;
+
             foreach(CuePoint cp in Deck.File.CuePoints) {
                 // In the straightened view a cue has to move with the audio it marks, or it points
                 // at the wrong moment. ToFullX handles that for everything placed by time here.
-                double x = ToFullX(cp.Position);
+                // Half a pixel in, or the line is smeared over two columns at half strength.
+                double x = Math.Clamp(Math.Floor(ToFullX(cp.Position)), 0, Math.Max(0, Math.Ceiling(cw) - 1)) + 0.5;
 
-                await ctx.MoveToAsync(x, 0);
-                await ctx.LineToAsync(x, ch);
+                // Black on either side, or the orange is lost against bars of a similar colour.
+                await ctx.SetFillStyleAsync("#000");
+                await ctx.FillRectAsync(x - 1.5, 0, 3, ch);
+                await ctx.SetFillStyleAsync("#f92");
+                await ctx.FillRectAsync(x - 0.5, 0, 1, ch);
+
+                // A fresh path each time, or the stroke also repaints whatever path came before it.
+                await ctx.BeginPathAsync();
+                await ctx.MoveToAsync(x - ArrowHalfWidth, 0);
+                await ctx.LineToAsync(x + ArrowHalfWidth, 0);
+                await ctx.LineToAsync(x, ArrowHeight);
+                await ctx.ClosePathAsync();
+                await ctx.SetStrokeStyleAsync("#000");
+                await ctx.SetLineWidthAsync(2);
+                await ctx.StrokeAsync();
+                await ctx.FillAsync();
             }
-            await ctx.StrokeAsync();
         }
 
         await ctx.EndBatchAsync();
