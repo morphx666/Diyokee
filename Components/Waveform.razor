@@ -485,7 +485,11 @@
 
         if(module == null) return;
         try {
-            if(attached && canvas != null) await module.InvokeVoidAsync("detach", canvas.CanvasReference);
+            // Cleared first: the deck plays on and its ticks can still reach a waveform that was
+            // hidden, which must not send anything through the module after this.
+            bool wasAttached = attached;
+            attached = false;
+            if(wasAttached && canvas != null) await module.InvokeVoidAsync("detach", canvas.CanvasReference);
             await module.DisposeAsync();
         } catch(Exception ex) when(ex is JSDisconnectedException or TaskCanceledException or JSException) {
         }

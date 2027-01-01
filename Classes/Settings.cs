@@ -128,6 +128,15 @@ namespace Diyokee {
             [JsonProperty("loop-size")] public double LoopSize { get; set; } = 8;
             [JsonProperty("jump-size")] public double JumpSize { get; set; } = 8;
             [JsonProperty("reverse-controls")] public bool ReverseControls { get; set; } = false;
+
+            // Which parts of the deck are drawn. Only that: a hidden control keeps its value, and a
+            // MIDI controller still moves it.
+            [JsonProperty("show-waveform")] public bool ShowWaveform { get; set; } = true;
+            [JsonProperty("show-vu-meter")] public bool ShowVuMeter { get; set; } = true;
+            [JsonProperty("show-tempo")] public bool ShowTempo { get; set; } = true;
+            [JsonProperty("show-eq")] public bool ShowEq { get; set; } = true;
+            [JsonProperty("show-filters")] public bool ShowFilters { get; set; } = true;
+
             [JsonProperty("fx")] public FxSettings Fx { get; set; } = new();
         }
 

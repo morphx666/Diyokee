@@ -600,6 +600,29 @@
                     </div>
 
                     <div class="group">
+                        <div class="group-title">Visible Components</div>
+
+                        <div class="visible-grid">
+                            <span></span>
+                            <span class="column-title">Waveform</span>
+                            <span class="column-title">VU Meter</span>
+                            <span class="column-title">Tempo</span>
+                            <span class="column-title">EQ</span>
+                            <span class="column-title">Filters</span>
+
+                            @foreach (var (player, index) in settings.Playback.Players.Select((p, i) => (p, i)))
+                            {
+                                <span class="row-title">Player @(index + 1)</span>
+                                <InputCheckbox id="@($"player{index}-show-waveform")" aria-label="@($"Show Waveform on player {index + 1}")" @bind-value="player.ShowWaveform" />
+                                <InputCheckbox id="@($"player{index}-show-vu-meter")" aria-label="@($"Show VU Meter on player {index + 1}")" @bind-value="player.ShowVuMeter" />
+                                <InputCheckbox id="@($"player{index}-show-tempo")" aria-label="@($"Show Tempo on player {index + 1}")" @bind-value="player.ShowTempo" />
+                                <InputCheckbox id="@($"player{index}-show-eq")" aria-label="@($"Show EQ on player {index + 1}")" @bind-value="player.ShowEq" />
+                                <InputCheckbox id="@($"player{index}-show-filters")" aria-label="@($"Show Filters on player {index + 1}")" @bind-value="player.ShowFilters" />
+                            }
+                        </div>
+                    </div>
+
+                    <div class="group">
                         <div class="group-title">Track Names</div>
 
                         <div class="field">
@@ -1005,7 +1028,7 @@
     private readonly VuMeter?[] appearanceMeters = new VuMeter?[2];
 
     // A miniature of Player.razor's header and synced-waveform row for each deck, with the same
-    // colours, names, privacy blur and reversal. Shared by the Players and Appearance previews.
+    // colours, names, privacy blur, reversal and hidden components. Shared by the Players and Appearance previews.
     private RenderFragment DeckPreviews(VuMeter?[] meters) => @<div class="preview-decks">
         @foreach (var (player, index) in settings.Playback.Players.Select((p, i) => (p, i)))
         {
@@ -1020,13 +1043,35 @@
                 </div>
 
                 <div class="deck-body @(player.ReverseControls ? "reverse" : "")">
-                    <div class="deck-wave" style="color: @player.Color">
-                        @foreach (PreviewBar bar in PreviewBars[index % PreviewBars.Length])
-                        {
-                            <span style="height: @(bar.Height.ToString("0.#", CultureInfo.InvariantCulture))%; @PreviewColor(bar)"></span>
-                        }
-                    </div>
-                    <VuMeter Source="settings" @ref="meters[index]" />
+                    @if (player.ShowWaveform)
+                    {
+                        <div class="deck-wave" style="color: @player.Color">
+                            @foreach (PreviewBar bar in PreviewBars[index % PreviewBars.Length])
+                            {
+                                <span style="height: @(bar.Height.ToString("0.#", CultureInfo.InvariantCulture))%; @PreviewColor(bar)"></span>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="deck-no-wave"></div>
+                    }
+                    @if (player.ShowVuMeter)
+                    {
+                        <VuMeter Source="settings" @ref="meters[index]" />
+                    }
+                    @if (player.ShowTempo)
+                    {
+                        <div class="deck-strip tempo"><span></span></div>
+                    }
+                    @if (player.ShowEq)
+                    {
+                        <div class="deck-strip"><span></span><span></span><span></span></div>
+                    }
+                    @if (player.ShowFilters)
+                    {
+                        <div class="deck-strip"><span></span><span></span></div>
+                    }
                 </div>
             </div>
         }

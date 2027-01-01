@@ -169,6 +169,10 @@
             flex-direction: row-reverse;
         }
 
+        .no-waveform {
+            flex: 1;
+        }
+
         // Over the waveform, which has nothing to show. Stays until another track is loaded.
         .load-failed {
             position: absolute;

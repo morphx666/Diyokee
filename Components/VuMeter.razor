@@ -30,6 +30,8 @@
     private int vuSize = 5;
 
     public async void SetLevel(double real, double monitor, int beat) {
+        if(disposed) return;
+
         // In Played mode the track's own level IS the played level as far as this meter is
         // concerned, so the dimmed band between them has nowhere to appear. Collapsed here rather
         // than at render time for a second reason: MonitorBeats calls this every millisecond, and
@@ -70,7 +72,18 @@
         RenderVuMeter();
     }
 
+    // The meter can be hidden while its deck plays, which takes the canvas away under a drawing. An
+    // exception leaving an async void would end the whole page.
     private async void RenderVuMeter() {
+        if(disposed) return;
+        try {
+            await Draw();
+        } catch(Exception) when(disposed) {
+        } catch(Exception ex) when(ex is JSException or JSDisconnectedException or TaskCanceledException) {
+        }
+    }
+
+    private async Task Draw() {
         if(ctx == null) ctx = await canvas.CreateCanvas2DAsync();
 
         double cw = canvasWidth / canvasRatio;
@@ -131,5 +144,9 @@
 
     // The settings dialog creates a meter each time it opens. Disposing the reference is what lets
     // the resize listener in App.razor drop it, rather than calling a dead meter on every resize.
-    public void Dispose() => selfReference?.Dispose();
+    private volatile bool disposed;
+    public void Dispose() {
+        disposed = true;
+        selfReference?.Dispose();
+    }
 }

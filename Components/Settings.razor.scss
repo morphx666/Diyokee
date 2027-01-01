@@ -177,6 +177,24 @@
     }
 }
 
+// A row per deck and a column per component, each box centred under its title.
+.visible-grid {
+    display: grid;
+    grid-template-columns: var(--label-width) repeat(5, 1fr);
+    align-items: center;
+    justify-items: center;
+    gap: 0.4rem 0.3rem;
+
+    .column-title {
+        white-space: nowrap;
+    }
+
+    .row-title {
+        justify-self: start;
+        color: var(--panel-background-color-light-light);
+    }
+}
+
 // Where the deck colours used to be edited: the colours as they stand, and the way to Appearance.
 .appearance-link {
     display: inline-flex;
@@ -645,6 +663,63 @@
         min-width: 32px;
         max-width: 32px;
         background-color: var(--panel-background-color-dark);
+    }
+}
+
+.deck-no-wave {
+    flex: 1;
+    background-color: var(--panel-background-color-dark);
+}
+
+// The tempo fader, the EQ and the filters: the deck's own controls in miniature, with every knob at its
+// centre. The colours are the ones Knob.razor.scss uses.
+.deck-strip {
+    flex: 0 0 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-evenly;
+    background-color: var(--panel-background-color-dark);
+
+    span {
+        position: relative;
+        width: 14px;
+        height: 14px;
+        border: 2px solid var(--app-background-color);
+        border-radius: 50%;
+
+        // The pointer, straight up.
+        &::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 50%;
+            width: 2px;
+            height: 5px;
+            background-color: color-mix(in srgb, var(--text-white), transparent 30%);
+            transform: translateX(-50%);
+        }
+    }
+
+    &.tempo {
+        flex-basis: 16px;
+        justify-content: center;
+        background-image: linear-gradient(var(--panel-background-color-light-light), var(--panel-background-color-light-light));
+        background-size: 1px 80%;
+        background-position: center;
+        background-repeat: no-repeat;
+
+        span {
+            width: 12px;
+            height: 6px;
+            border: 1px solid var(--app-background-color);
+            border-radius: 2px;
+            background-color: var(--panel-background-color-light);
+
+            &::after {
+                content: none;
+            }
+        }
     }
 }
 

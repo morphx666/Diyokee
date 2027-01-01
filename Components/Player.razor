@@ -50,13 +50,18 @@
     </div>
 
     <div class="waveform @(Settings.ReverseControls ? "reverse" : "")">
-        <Waveform CssColor="@Settings.Color"
-                  Mode="Waveform.Modes.AudioSynced"
-                  Deck="Deck"
-                  GridEditing="@GridEditing"
-                  ShowBarLines="@Program.Settings.Playback.BarLinesWaveform"
-                  ShowGridDetail="@ShowGridDetail"
-                  @ref="waveform" />
+        @if(Settings.ShowWaveform) {
+            <Waveform CssColor="@Settings.Color"
+                      Mode="Waveform.Modes.AudioSynced"
+                      Deck="Deck"
+                      GridEditing="@GridEditing"
+                      ShowBarLines="@Program.Settings.Playback.BarLinesWaveform"
+                      ShowGridDetail="@ShowGridDetail"
+                      @ref="waveform" />
+        } else {
+            @* Takes the waveform's room, so the controls stay where they are. *@
+            <div class="no-waveform"></div>
+        }
 
         @if(Deck.State == DeckStates.Failed) {
             <div class="load-failed" role="alert">
@@ -65,7 +70,9 @@
             </div>
         }
 
-        <VuMeter @ref="vuMeter" />
+        @if(Settings.ShowVuMeter) {
+            <VuMeter @ref="vuMeter" />
+        }
         <div class="volume-monitor-container">
             <Fader Orientation="Fader.Orientations.Vertical" Value="@Deck.TrackVolume" ValueChanged="Deck.SetTrackVolume" Name="<i class='fa-solid fa-volume-high'></i>" DefaultValue="0" ResetValue="Deck.DefaultTrackVolume" />
             @if(Program.Settings.Audio.MonitorDevice.Count == 0) {
@@ -80,9 +87,15 @@
         </div>
 
         @if(!MinimalMode) {
-            <Fader Orientation="Fader.Orientations.Vertical" Value="@Deck.TempoFader" ValueChanged="Deck.SetTempo" Name="<i class='fa-solid fa-music'></i>" DefaultValue="0.5" ResetValue="Deck.DefaultTempoFader" />
-            <Eq Deck="Deck" />
-            <Filters Deck="Deck" />
+            @if(Settings.ShowTempo) {
+                <Fader Orientation="Fader.Orientations.Vertical" Value="@Deck.TempoFader" ValueChanged="Deck.SetTempo" Name="<i class='fa-solid fa-music'></i>" DefaultValue="0.5" ResetValue="Deck.DefaultTempoFader" />
+            }
+            @if(Settings.ShowEq) {
+                <Eq Deck="Deck" />
+            }
+            @if(Settings.ShowFilters) {
+                <Filters Deck="Deck" />
+            }
         }
     </div>
 
