@@ -90,9 +90,31 @@
         ? MediaProviderLocal.DefaultDirectory
         : Provider.RootDirectory;
 
-    private bool LocationMissing => !IsDropbox && !Directory.Exists(ResolvedLocation);
+    private enum LocationStates { Fine, Missing, Silent }
+    private LocationStates location = LocationStates.Fine;
+    private string? checkedLocation;
 
-    private string StatusLine => LocationMissing ? "This folder does not exist." : statusMessage;
+    private bool LocationMissing => !IsDropbox && location != LocationStates.Fine;
+
+    private string StatusLine => !LocationMissing ? statusMessage
+                               : location == LocationStates.Missing ? "This folder does not exist."
+                               : "This folder is not responding.";
+
+    // After the row has been drawn, and not while drawing it: the folder may be on a drive that does not
+    // answer, which would keep the whole dialog from opening. See DiskProbe.
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        string path = ResolvedLocation;
+        if(IsDropbox || path == checkedLocation) return;
+        checkedLocation = path;
+
+        (bool answered, bool exists) = await DiskProbe.FolderExists(path);
+        if(path != checkedLocation) return;         // changed since, and being checked again
+
+        LocationStates found = !answered ? LocationStates.Silent : exists ? LocationStates.Fine : LocationStates.Missing;
+        if(found == location) return;
+        location = found;
+        StateHasChanged();
+    }
 
     private async Task OpenFolderBrowser() {
         await folderBrowser.Open(ResolvedLocation);

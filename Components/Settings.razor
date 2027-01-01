@@ -1267,8 +1267,14 @@
     private async Task OpenImportFolder()
     {
         string folder = settings.ImportFolder == "" ? ImportedTracks.DefaultFolder : settings.ImportFolder;
-        while (!Directory.Exists(folder) && Path.GetDirectoryName(folder) is string parent) folder = parent;
-        await importFolderBrowser.Open(folder);
+        // On a drive that does not answer, it starts from the folder as it is.
+        (_, string? existing) = await DiskProbe.Ask($"above {folder}", () =>
+        {
+            string above = folder;
+            while (!Directory.Exists(above) && Path.GetDirectoryName(above) is string parent) above = parent;
+            return above;
+        });
+        await importFolderBrowser.Open(existing ?? folder);
     }
 
     // A local provider starts from its folder: pick the folder and the provider exists, named after

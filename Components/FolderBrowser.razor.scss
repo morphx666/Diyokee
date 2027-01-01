@@ -44,6 +44,12 @@
     }
 }
 
+.drive-note {
+    padding: 0.45rem 0.25em;
+    font-size: 0.8rem;
+    color: var(--panel-background-color-light-light);
+}
+
 .selected-folder {
     font-size: 0.8rem;
     color: var(--ctrl-highlight-soft);

@@ -5,10 +5,11 @@
     Movable=true>
 
     <div class="scroller">
-        @foreach(var drive in GetDrives()) {
+        @* Nothing while closed: this would read the folders left open in it on every render of Settings. *@
+        @foreach(Drive drive in dialog?.IsOpen == true ? drives : []) {
             <div class="container">
                 <div class="entry">
-                    @if(HasSubDirectories(drive.Directory.FullName)) {
+                    @if(drive.HasFolders) {
                         <div @onclick="@(() => Toggle(drive.Directory.FullName))">
                             @if(expandedFolders.Contains(drive.Directory.FullName)) {
                                 <i class="fa-regular fa-square-minus"></i>
@@ -28,6 +29,12 @@
                 </div>
                 @GetSubDirectories(drive.Directory)
             </div>
+        }
+        @if(lookingForDrives) {
+            <div class="drive-note">Looking for drives&hellip;</div>
+        }
+        @foreach(string name in silentDrives) {
+            <div class="drive-note"><i class="fa-solid fa-triangle-exclamation"></i>@name is not responding</div>
         }
     </div>
 
@@ -49,46 +56,88 @@
     private string selectedFolder = string.Empty;
     private string lastSelectedFolder = string.Empty;
 
-    private (DirectoryInfo Directory, string Name, string Volume)[] GetDrives() {
+    private sealed record Drive(DirectoryInfo Directory, string Name, string Volume, bool HasFolders);
+
+    // Looked for when the browser is opened and never while drawing: see DiskProbe. Each drive is listed
+    // as it answers, so one that does not answer holds up none of the others.
+    private readonly List<Drive> drives = [];
+    private readonly List<string> silentDrives = [];
+    private bool lookingForDrives;
+    private int search;
+
+    private async Task FindDrives() {
+        int mine = ++search;
+        drives.Clear();
+        silentDrives.Clear();
+        lookingForDrives = true;
+
         try {
-            switch(Runtime.Platform) {
-                case Runtime.Platforms.Windows:
-                    return DriveInfo.GetDrives()
-                        .Where(d => d.IsReady)
-                        .Select(d => (new DirectoryInfo(d.RootDirectory.FullName), d.Name, GetVolumeLabel(d)))
-                        .ToArray();
+            await Task.WhenAll(DrivesToTry().Select(async candidate => {
+                (bool answered, Drive? drive) = await DiskProbe.Ask($"drive {candidate.Name}", candidate.Look);
+                if(mine != search) return;      // opened again since
 
-                case Runtime.Platforms.MacApple:
-                case Runtime.Platforms.MacIntel:
-                    return DriveInfo.GetDrives()
-                        .Where(d => d.IsReady && d.RootDirectory.FullName.StartsWith("/Volumes/"))
-                        .Select(d => (new DirectoryInfo(d.RootDirectory.FullName), d.Name, GetVolumeLabel(d)))
-                        .Append(new(new DirectoryInfo("/"), "Root", "System Root"))
-                        .Append(new(new DirectoryInfo(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), "Home", Environment.UserName))
-                        .ToArray();
-
-                case Runtime.Platforms.Linux:
-                case Runtime.Platforms.Aarch64:
-                case Runtime.Platforms.ARMHard:
-                case Runtime.Platforms.ARMSoft:
-                    return new[] {
-                    (new DirectoryInfo("/"), "Root", "Root"),
-                    (new DirectoryInfo(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), "Home", Environment.UserName)
-                };
-
-                default:
-                    Program.Logger.LogWarning($"Unknown platform: {Runtime.Platform}");
-                    return [];
-            }
+                if(!answered) silentDrives.Add(candidate.Name);
+                if(drive != null) {
+                    drives.Add(drive);
+                    drives.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+                }
+                StateHasChanged();
+            }));
         } catch(Exception ex) {
             Program.Logger.LogError(ex, "Error getting drives");
-            return [];
+        }
+
+        if(mine != search) return;
+        lookingForDrives = false;
+        StateHasChanged();
+    }
+
+    // Listing the drives asks nothing of them; Look does.
+    private (string Name, Func<Drive?> Look)[] DrivesToTry() {
+        (string, Func<Drive?>) Fixed(string path, string name, string volume) =>
+            (name, () => new Drive(new DirectoryInfo(path), name, volume, HasSubDirectories(path)));
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        switch(Runtime.Platform) {
+            case Runtime.Platforms.Windows:
+                return [.. DriveInfo.GetDrives().Select(d => (d.Name, (Func<Drive?>)(() => Look(d))))];
+
+            case Runtime.Platforms.MacApple:
+            case Runtime.Platforms.MacIntel:
+                return [
+                    .. DriveInfo.GetDrives()
+                        .Where(d => d.Name.StartsWith("/Volumes/"))
+                        .Select(d => (d.Name, (Func<Drive?>)(() => Look(d)))),
+                    Fixed("/", "Root", "System Root"),
+                    Fixed(home, "Home", Environment.UserName)
+                ];
+
+            case Runtime.Platforms.Linux:
+            case Runtime.Platforms.Aarch64:
+            case Runtime.Platforms.ARMHard:
+            case Runtime.Platforms.ARMSoft:
+                return [Fixed("/", "Root", "Root"), Fixed(home, "Home", Environment.UserName)];
+
+            default:
+                Program.Logger.LogWarning($"Unknown platform: {Runtime.Platform}");
+                return [];
+        }
+    }
+
+    // Null for one that is not ready, such as an empty card reader.
+    private Drive? Look(DriveInfo d) {
+        try {
+            if(!d.IsReady) return null;
+            string path = d.RootDirectory.FullName;
+            return new Drive(new DirectoryInfo(path), d.Name, GetVolumeLabel(d), HasSubDirectories(path));
+        } catch(Exception ex) {
+            Program.Logger.LogWarning($"Could not read drive {d.Name}: {ex.Message}");
+            return null;
         }
     }
 
     // VolumeLabel throws when a drive stops being ready between the IsReady check above and this
-    // call - a disc ejected, a network mapping dropped. Without this the exception would escape to
-    // the catch above and cost us every other drive too, so fall back to the drive type instead.
+    // call - a disc ejected, a network mapping dropped - so fall back to the drive type instead.
     private static string GetVolumeLabel(DriveInfo drive) {
         try {
             return drive.VolumeLabel;
@@ -142,7 +191,7 @@
         }
     }
 
-    private bool HasSubDirectories(string path) {
+    private static bool HasSubDirectories(string path) {
         try {
             return Directory.GetDirectories(path).Length > 0;
         } catch {
@@ -156,6 +205,7 @@
         dialog.Open();
 
         await InvokeAsync(StateHasChanged);
+        await FindDrives();
     }
 
     private void Cancel() {
