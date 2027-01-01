@@ -47,57 +47,68 @@
                   ShowBarLines="@Program.Settings.Playback.BarLinesOverview"
                   ShowGridDetail="@ShowGridDetail"
                   @ref="waveformFull" />
-    </div>
 
-    <div class="waveform @(Settings.ReverseControls ? "reverse" : "")">
-        @if(Settings.ShowWaveform) {
-            <Waveform CssColor="@Settings.Color"
-                      Mode="Waveform.Modes.AudioSynced"
-                      Deck="Deck"
-                      GridEditing="@GridEditing"
-                      ShowBarLines="@Program.Settings.Playback.BarLinesWaveform"
-                      ShowGridDetail="@ShowGridDetail"
-                      @ref="waveform" />
-        } else {
-            @* Takes the waveform's room, so the controls stay where they are. *@
-            <div class="no-waveform"></div>
-        }
-
-        @if(Deck.State == DeckStates.Failed) {
-            <div class="load-failed" role="alert">
-                <span><i class="fa-solid fa-triangle-exclamation"></i> This track could not be loaded</span>
-                <span>@Deck.FailureReason</span>
+        @* Its usual place is over the other waveform. *@
+        @if(Settings.IsCollapsed && Deck.State == DeckStates.Failed) {
+            <div class="load-failed-line ellipsis" role="alert" title="@Deck.FailureReason">
+                <i class="fa-solid fa-triangle-exclamation"></i> This track could not be loaded: @Deck.FailureReason
             </div>
         }
+    </div>
 
-        @if(Settings.ShowVuMeter) {
-            <VuMeter @ref="vuMeter" />
-        }
-        <div class="volume-monitor-container">
-            <Fader Orientation="Fader.Orientations.Vertical" Value="@Deck.TrackVolume" ValueChanged="Deck.SetTrackVolume" Name="<i class='fa-solid fa-volume-high'></i>" DefaultValue="0" ResetValue="Deck.DefaultTrackVolume" />
-            @if(Program.Settings.Audio.MonitorDevice.Count == 0) {
-                <div class="button-3d disabled">
-                    <i class="fa-solid fa-headphones-simple"></i>
-                </div>
+    @if(!Settings.IsCollapsed) {
+        <div class="waveform @(Settings.ReverseControls ? "reverse" : "")">
+            @if(Settings.ShowWaveform) {
+                <Waveform CssColor="@Settings.Color"
+                          Mode="Waveform.Modes.AudioSynced"
+                          Deck="Deck"
+                          GridEditing="@GridEditing"
+                          ShowBarLines="@Program.Settings.Playback.BarLinesWaveform"
+                          ShowGridDetail="@ShowGridDetail"
+                          @ref="waveform" />
             } else {
-                <div class="button-3d @(Deck.SendToMonitor ? "active" : "")" @onclick="ToggleSendToMonitor">
-                    <i class="fa-solid fa-headphones-simple"></i>
+                @* Takes the waveform's room, so the controls stay where they are. *@
+                <div class="no-waveform"></div>
+            }
+
+            @if(Deck.State == DeckStates.Failed) {
+                <div class="load-failed" role="alert">
+                    <span><i class="fa-solid fa-triangle-exclamation"></i> This track could not be loaded</span>
+                    <span>@Deck.FailureReason</span>
                 </div>
+            }
+
+            @if(Settings.ShowVuMeter) {
+                <VuMeter @ref="vuMeter" />
+            }
+            @if(Settings.ShowVolume) {
+                <div class="volume-monitor-container">
+                    <Fader Orientation="Fader.Orientations.Vertical" Value="@Deck.TrackVolume" ValueChanged="Deck.SetTrackVolume" Name="<i class='fa-solid fa-volume-high'></i>" DefaultValue="0" ResetValue="Deck.DefaultTrackVolume" />
+                    @if(Program.Settings.Audio.MonitorDevice.Count == 0) {
+                        <div class="button-3d disabled">
+                            <i class="fa-solid fa-headphones-simple"></i>
+                        </div>
+                    } else {
+                        <div class="button-3d @(Deck.SendToMonitor ? "active" : "")" @onclick="ToggleSendToMonitor">
+                            <i class="fa-solid fa-headphones-simple"></i>
+                        </div>
+                    }
+                </div>
+            }
+
+            @if(!MinimalMode) {
+                @if(Settings.ShowTempo) {
+                    <Fader Orientation="Fader.Orientations.Vertical" Value="@Deck.TempoFader" ValueChanged="Deck.SetTempo" Name="<i class='fa-solid fa-music'></i>" DefaultValue="0.5" ResetValue="Deck.DefaultTempoFader" />
+                }
+                @if(Settings.ShowEq) {
+                    <Eq Deck="Deck" />
+                }
+                @if(Settings.ShowFilters) {
+                    <Filters Deck="Deck" />
+                }
             }
         </div>
-
-        @if(!MinimalMode) {
-            @if(Settings.ShowTempo) {
-                <Fader Orientation="Fader.Orientations.Vertical" Value="@Deck.TempoFader" ValueChanged="Deck.SetTempo" Name="<i class='fa-solid fa-music'></i>" DefaultValue="0.5" ResetValue="Deck.DefaultTempoFader" />
-            }
-            @if(Settings.ShowEq) {
-                <Eq Deck="Deck" />
-            }
-            @if(Settings.ShowFilters) {
-                <Filters Deck="Deck" />
-            }
-        }
-    </div>
+    }
 
     <div class="transport">
         <div class="button-3d icon led @(Deck.IsPlaying ? "green" : "")" @onmouseup="HandlePlayClick">

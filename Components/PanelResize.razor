@@ -34,6 +34,13 @@
     [Parameter]
     public EventCallback<(string, double)> OnResizeEnd { get; set; }
 
+    // How much less than its size the element takes for now, because something in it is not showing. The
+    // size itself - what is stored, and what the constrains are about - is as if it were.
+    [Parameter]
+    public double Trim { get; set; } = 0;
+    private double appliedTrim = 0;
+    private bool restored = false;
+
     [CascadingParameter]
     private MouseState mouseState { get; set; } = default!;
 
@@ -47,6 +54,7 @@
     private async Task ApplyNewSize() {
         foreach(var constrain in Constrains) {
             if(!double.TryParse(constrain.Value, out double value)) return;
+            value -= appliedTrim;
             switch(constrain.Key) {
                 case ConstrainKeys.Min:
                     if(Orientation == Orientations.Vertical) {
@@ -115,9 +123,9 @@
 
         if(mouseState.ButtonsDown == -1) {
             if(Orientation == Orientations.Vertical) {
-                await OnResizeEnd.InvokeAsync((Name, resizeElementBounds!.Height));
+                await OnResizeEnd.InvokeAsync((Name, resizeElementBounds!.Height + appliedTrim));
             } else {
-                await OnResizeEnd.InvokeAsync((Name, resizeElementBounds!.Width));
+                await OnResizeEnd.InvokeAsync((Name, resizeElementBounds!.Width + appliedTrim));
             }
         }
     }
@@ -137,8 +145,11 @@
             var dotNetReference = DotNetObjectReference.Create(this);
             await JS.InvokeVoidAsync("Diyokee.monitorResize", dotNetReference);
 
+            appliedTrim = Trim;
+            restored = true;
             if(Program.Settings.UIElements.ContainsKey(Name)) {
                 if(double.TryParse(Program.Settings.UIElements[Name], out double value) && resizeElementBounds != null) {
+                    value -= appliedTrim;
                     if(Orientation == Orientations.Vertical) {
                         resizeElementBounds.Height = value;
                         dividerBounds!.Y = value;
@@ -150,6 +161,17 @@
                     await ApplyNewSize();
                 }
             }
+        } else if(restored && Trim != appliedTrim) {
+            double change = appliedTrim - Trim;
+            appliedTrim = Trim;
+            if(Orientation == Orientations.Vertical) {
+                resizeElementBounds!.Height += change;
+                dividerBounds!.Y += change;
+            } else {
+                resizeElementBounds!.Width += change;
+                dividerBounds!.X += change;
+            }
+            await ApplyNewSize();
         }
     }
 }

@@ -180,7 +180,7 @@
 // A row per deck and a column per component, each box centred under its title.
 .visible-grid {
     display: grid;
-    grid-template-columns: var(--label-width) repeat(5, 1fr);
+    grid-template-columns: var(--label-width) repeat(6, 1fr);
     align-items: center;
     justify-items: center;
     gap: 0.4rem 0.3rem;
@@ -671,7 +671,7 @@
     background-color: var(--panel-background-color-dark);
 }
 
-// The tempo fader, the EQ and the filters: the deck's own controls in miniature, with every knob at its
+// The volume and tempo faders, the EQ and the filters: the deck's own controls in miniature, with every knob at its
 // centre. The colours are the ones Knob.razor.scss uses.
 .deck-strip {
     flex: 0 0 20px;
@@ -701,7 +701,7 @@
         }
     }
 
-    &.tempo {
+    &.fader {
         flex-basis: 16px;
         justify-content: center;
         background-image: linear-gradient(var(--panel-background-color-light-light), var(--panel-background-color-light-light));
@@ -721,11 +721,24 @@
             }
         }
     }
+
+    &.volume {
+        justify-content: flex-start;
+
+        span {
+            margin-top: 32px;
+        }
+    }
 }
 
 .deck-wave {
     position: relative;
     flex: 1;
+
+    &.overview {
+        flex: 0 0 38px;
+    }
+
     min-width: 0;
     display: flex;
     flex-direction: row;

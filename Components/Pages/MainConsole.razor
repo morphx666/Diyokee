@@ -100,6 +100,7 @@
             Name="main-resize-vertical"
             OnResizeEnd="HandleDividerResize"
             Constrains="playersConstrains"
+            Trim="@(Program.Settings.Playback.Players.All(p => p.IsCollapsed) ? CollapsedRowHeight : 0)"
             @ref="playersResize" />
 
         <div class="media">
@@ -189,6 +190,9 @@
     private PanelResize? playersResize;
     private ElementReference mixerPanel;
     private Dictionary<PanelResize.ConstrainKeys, string> playersConstrains = new() { { PanelResize.ConstrainKeys.Min, "420" } };
+    // The row a collapsed player does without: .waveform in Player.razor.scss. Only with both collapsed
+    // is there room to give to the media browser, since the two share their height.
+    private const double CollapsedRowHeight = 150;
     private ElementReference mediaProviderPanel;
     private Dictionary<PanelResize.ConstrainKeys, string> mediaProviderConstrains = new() { { PanelResize.ConstrainKeys.Min, "250" } };
 
